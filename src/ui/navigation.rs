@@ -78,15 +78,32 @@ impl MainWindow {
         let mut foot = String::new();
         match section {
             Section::Jvm => {
+                let matches = self.filtered_processes(cx);
+                let count = if matches.len() == self.processes.len() {
+                    matches.len().to_string()
+                } else {
+                    format!("{} / {}", matches.len(), self.processes.len())
+                };
                 head = head.child(
-                    row().child(label(self.processes.len().to_string())).child(
+                    row().child(label(count)).child(
                         tap(cx, "scan", Act::Scan)
                             .p_1()
                             .child(icon("refresh-cw"))
                             .tooltip(hint("刷新本机进程".into())),
                     ),
                 );
-                for p in &self.processes {
+                list = list.track_scroll(&self.process_scroll);
+                if matches.is_empty() {
+                    let message = if !self.processes.is_empty() {
+                        "没有匹配的进程"
+                    } else if self.busy {
+                        "正在扫描…"
+                    } else {
+                        "暂无可用进程"
+                    };
+                    list = list.child(label(message).p_2());
+                }
+                for p in matches {
                     let active = self.target.is_some_and(|t| t.pid == p.pid);
                     let name = p.display_name();
                     list = list.child(
@@ -108,27 +125,23 @@ impl MainWindow {
                                     .flex_1()
                                     .min_w_0()
                                     .gap_1()
-                                    .child(div().truncate().child(name.to_owned()))
                                     .child(
-                                        label(format!(
-                                            "PID {}{}",
-                                            p.pid,
-                                            if active { "  ·  已连接" } else { "" }
-                                        ))
-                                        .text_size(px(12.)),
-                                    ),
+                                        row()
+                                            .child(
+                                                div().min_w_0().truncate().child(name.to_owned()),
+                                            )
+                                            .when(active, |d| {
+                                                d.child(
+                                                    label("已连接")
+                                                        .flex_none()
+                                                        .text_color(rgb(0x0c996d))
+                                                        .text_size(px(11.)),
+                                                )
+                                            }),
+                                    )
+                                    .child(label(self.process_detail(p.pid)).text_size(px(12.))),
                             ),
                     );
-                }
-                if self.processes.is_empty() {
-                    list = list.child(
-                        label(if self.busy {
-                            "正在扫描…"
-                        } else {
-                            "暂无可用进程"
-                        })
-                        .p_2(),
-                    )
                 }
                 foot = "选择进程挂载，或在顶部连接已有端口".into();
             }
@@ -195,7 +208,15 @@ impl MainWindow {
             }
         }
         side = side.child(head);
-        if section == Section::Search {
+        if section == Section::Jvm {
+            side = side.child(
+                div().px_2().pb_2().flex_none().child(
+                    Input::new(&self.process_query)
+                        .prefix(icon("search"))
+                        .cleanable(true),
+                ),
+            );
+        } else if section == Section::Search {
             side = side.child(div().px_3().pb_2().child(Input::new(&self.query)));
         }
         if section == Section::Favorites

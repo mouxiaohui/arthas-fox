@@ -41,6 +41,7 @@ pub struct Tab {
     pub viewer: Viewer,
     pub mode: Mode,
     pub depth: u8,
+    pub advanced: bool,
 
     pub choices: Vec<Choice>,
     pub panel: String,
@@ -79,6 +80,7 @@ impl Tab {
             viewer: Viewer::new(),
             mode: d.mode,
             depth: d.depth,
+            advanced: false,
 
             original,
             choices: vec![],
@@ -88,7 +90,7 @@ impl Tab {
         for f in [&tab.class, &tab.method, &tab.types] {
             tab._subscriptions
                 .push(cx.subscribe(f, |_, _, e: &InputEvent, cx| {
-                    if matches!(e, InputEvent::Change) {
+                    if matches!(e, InputEvent::Change | InputEvent::Focus | InputEvent::Blur) {
                         cx.notify()
                     }
                 }));
@@ -240,6 +242,13 @@ impl MainWindow {
         })
     }
     pub fn setup_keys(&self, cx: &mut Context<Self>) {
+        cx.subscribe(&self.process_query, |s, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                s.process_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe(&self.query, |s, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 s.highlight = 0;

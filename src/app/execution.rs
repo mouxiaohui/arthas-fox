@@ -142,12 +142,9 @@ impl MainWindow {
                     .map(|response| (Response::new(response, target.pid, output), draft))
             },
             move |s, (response, draft), w, cx| {
-                s.tab_mut().receive(response, w, cx);
-                s.status = format!(
-                    "{} 已返回   ·   总耗时 {} ms",
-                    draft.title(),
-                    start.elapsed().as_millis()
-                );
+                let elapsed_ms = start.elapsed().as_millis();
+                s.tab_mut().receive(response, elapsed_ms, w, cx);
+                s.status = format!("{} 已返回   ·   总耗时 {elapsed_ms} ms", draft.title());
                 let mut lib = s.library.clone();
                 lib.remember(draft);
                 // 业务方法已经返回。历史写入失败只追加提示，避免用户误以为调用失败而再次执行。

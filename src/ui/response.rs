@@ -60,11 +60,24 @@ impl MainWindow {
             line()
                 .child(
                     title(tab.panel.clone())
+                        .id("panel-title")
+                        .tooltip(hint(if v.visible {
+                            format!("{} · 总耗时 {} ms", tab.panel, v.elapsed_ms)
+                        } else {
+                            tab.panel.clone()
+                        }))
                         .min_w_0()
                         .flex_1()
                         .truncate()
                         .text_size(px(14.)),
                 )
+                .when(v.visible, |d| {
+                    d.child(
+                        label(format!("{} ms", v.elapsed_ms))
+                            .text_size(px(12.))
+                            .flex_none(),
+                    )
+                })
                 .when(tab.choices.is_empty(), |d| {
                     d.child(tool(
                         cx,
@@ -109,6 +122,7 @@ impl MainWindow {
         if tab.choices.is_empty() {
             bar = bar.child(
                 line()
+                    .h(px(34.))
                     .child(option(cx, "TEXT", !v.json, Format(false)))
                     .child(option(cx, "JSON", v.json, Format(true)))
                     .when(v.is_json(), |d| {

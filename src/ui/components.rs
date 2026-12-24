@@ -72,11 +72,10 @@ pub(super) fn input(f: &Field, busy: bool) -> Div {
     div().min_w_0().flex_1().child(Input::new(f).disabled(busy))
 }
 pub(super) fn entry(t: &'static str, control: impl IntoElement) -> Div {
-    col()
+    row()
         .min_w_0()
         .flex_1()
-        .gap_1()
-        .child(label(t))
+        .child(label(t).w(px(54.)).flex_none())
         .child(control)
 }
 

@@ -26,6 +26,7 @@ pub struct Viewer {
     pub json: bool,
     pub maximized: bool,
     pub response: Option<Response>,
+    pub elapsed_ms: u128,
     pub visible: bool,
     pub tree: Option<Tree>,
     pub preview: Option<Output>,
@@ -38,6 +39,7 @@ impl Viewer {
             json: true,
             maximized: false,
             response: None,
+            elapsed_ms: 0,
             visible: false,
             tree: None,
             preview: None,
@@ -94,8 +96,9 @@ impl Viewer {
     }
 }
 impl Tab {
-    pub fn receive(&mut self, response: Response, w: &mut Window, cx: &mut App) {
+    pub fn receive(&mut self, response: Response, elapsed_ms: u128, w: &mut Window, cx: &mut App) {
         self.viewer.response = Some(response);
+        self.viewer.elapsed_ms = elapsed_ms;
         self.viewer.subset = None;
         self.viewer.applied.clear();
         write(&self.json_path, "", w, cx);
@@ -106,7 +109,7 @@ impl Tab {
             self.show("执行结果", String::new(), w, cx);
             return;
         };
-        let panel = format!("执行结果 · {pid}");
+        let panel = format!("执行结果 · PID {pid}");
         let highlight = data.is_some();
         let tree = if self.viewer.tree.is_some() {
             data.map(Tree::build)

@@ -15,6 +15,7 @@ use arthas_fox::{
     invoke::Draft,
     library::{self, Edit, Library},
 };
+use connection::KnownPorts;
 use gpui_kit::{
     component::{Theme, ThemeMode, input::InputState},
     *,
@@ -45,6 +46,9 @@ pub(crate) struct MainWindow {
     pub(crate) collapsed: std::collections::HashSet<String>,
     pub(crate) target: Option<Target>,
     pub(crate) processes: Vec<Process>,
+    pub(crate) process_query: Field,
+    pub(crate) process_scroll: ScrollHandle,
+    known_ports: KnownPorts,
     pub(crate) library: Library,
     read_only: bool,
     pub(crate) busy: bool,
@@ -88,6 +92,9 @@ impl MainWindow {
             collapsed: Default::default(),
             target: None,
             processes: vec![],
+            process_query: field("搜索进程名或 PID", String::new(), w, cx),
+            process_scroll: ScrollHandle::new(),
+            known_ports: KnownPorts::default(),
             read_only: lib.is_err(),
             library: lib.as_ref().cloned().unwrap_or_default(),
             busy: false,

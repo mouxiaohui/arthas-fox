@@ -23,7 +23,8 @@ pub(crate) enum Act {
     Methods,
     Pick(Choice),
     Mode(Mode),
-    Depth,
+    ToggleAdvanced,
+    Depth(u8),
     Template,
     Format,
     Save,
@@ -94,7 +95,8 @@ impl MainWindow {
             Act::Methods => self.load_methods(w, cx)?,
             Act::Pick(choice) => self.pick(choice, w, cx)?,
             Act::Mode(m) => self.tab_mut().mode = m,
-            Act::Depth => self.tab_mut().depth = self.tab().depth % 5 + 1,
+            Act::ToggleAdvanced => self.tab_mut().advanced = !self.tab().advanced,
+            Act::Depth(depth) => self.tab_mut().depth = depth,
             Act::Format => self.tab().set_args(&self.tab().draft(cx)?.args, w, cx),
             Act::Template => self.populate_template(w, cx)?,
             Act::Save => self.request_save(cx)?,
@@ -150,6 +152,8 @@ mod tests {
         }
         for action in [
             Act::Cancel,
+            Act::ToggleAdvanced,
+            Act::Depth(4),
             Act::Select(1),
             Act::View(ViewAction::Format(false)),
             Act::Connect,

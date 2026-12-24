@@ -1,95 +1,22 @@
 use super::{
-    components::{btn, card, col, entry, hint, icon, input, label, row, tap, title},
-    theme::{BLUE, GRAY, LINE, PANEL, WHITE},
+    components::{btn, card, col, hint, icon, label, row, tap, title},
+    theme::{BLUE, LINE, PANEL},
 };
 use crate::app::{Act, Choice, MainWindow, Pending};
-use arthas_fox::{invoke::Mode, library::Item};
+use arthas_fox::library::Item;
 use gpui_kit::{
     component::{
-        input::{Input, Textarea},
+        input::Textarea,
         resizable::{h_resizable, resizable_panel},
     },
-    prelude::FluentBuilder as _,
     *,
 };
 impl MainWindow {
-    pub(super) fn config(&self, cx: &Context<Self>) -> Div {
-        let locked = self.busy;
-        let mut modes = row().gap_1().rounded_md().bg(rgb(0xeff3fa)).p_1();
-        for m in [Mode::Instance, Mode::Static, Mode::Spring] {
-            let selected = self.tab().mode == m;
-            modes = modes.child(
-                tap(cx, m.label(), Act::Mode(m))
-                    .px_3()
-                    .h(px(27.))
-                    .rounded_md()
-                    .text_color(rgb(if selected { BLUE } else { GRAY }))
-                    .when(selected, |d| d.bg(rgb(WHITE)).shadow_xs())
-                    .child(m.label()),
-            )
-        }
-        card()
-            .flex_none()
-            .p_4()
-            .gap_3()
-            .child(
-                row()
-                    .child(modes)
-                    .when(self.tab().mode == Mode::Spring, |d| {
-                        d.child(input(&self.tab().bean, locked))
-                    })
-                    .child(div().flex_1())
-                    .child(label("展开层级"))
-                    .child(btn(
-                        cx,
-                        "depth",
-                        self.tab().depth.to_string(),
-                        "",
-                        Act::Depth,
-                    )),
-            )
-            .child(
-                row()
-                    .gap_3()
-                    .child(entry(
-                        "Java 类",
-                        row().child(input(&self.tab().class, locked)).child(btn(
-                            cx,
-                            "classes",
-                            "查找类",
-                            "search",
-                            Act::Classes,
-                        )),
-                    ))
-                    .child(entry(
-                        "方法名",
-                        row().child(input(&self.tab().method, locked)).child(btn(
-                            cx,
-                            "methods",
-                            "获取方法",
-                            "chevron-down",
-                            Act::Methods,
-                        )),
-                    )),
-            )
-            .child(
-                row()
-                    .gap_3()
-                    .child(entry("参数类型", input(&self.tab().types, locked)))
-                    .child(
-                        col()
-                            .w(px(164.))
-                            .gap_1()
-                            .child(label("ClassLoader Hash"))
-                            .child(Input::new(&self.tab().hash).disabled(locked)),
-                    ),
-            )
-    }
     pub(super) fn editors(&self, cx: &Context<Self>) -> Div {
         let head = || {
             row()
                 .justify_between()
-                .h(px(48.))
+                .h(px(41.))
                 .px_3()
                 .flex_none()
                 .border_b_1()
@@ -104,11 +31,13 @@ impl MainWindow {
                 .font_family("Consolas")
                 .text_size(px(14.))
         };
+        let types = self.tab().types.read(cx).value();
+        let tip = argument_hint(types.trim());
         let left = pane()
             .child(
                 head()
                     .child(
-                        row().child(title("请求参数")).child(
+                        row().child(title("请求参数").text_size(px(14.))).child(
                             div()
                                 .bg(rgb(0xeaf1ff))
                                 .text_color(rgb(BLUE))
@@ -136,8 +65,8 @@ impl MainWindow {
             .child(
                 div()
                     .px_3()
-                    .pb_3()
-                    .child(label("单个参数直接填写，多个参数用数组，无参填 []")),
+                    .pb_2()
+                    .child(label(tip).text_size(px(12.)).truncate()),
             );
         let mut right = pane().child(self.output_head(cx));
         if self.tab().viewer.tree.is_some() {
@@ -197,93 +126,97 @@ impl MainWindow {
                 ),
         )
     }
-    pub(super) fn controls(&self, cx: &Context<Self>) -> Div {
-        if let Some(p) = &self.pending {
-            let (note, ok) = match p {
-                Pending::Close(i) => (
-                    format!("关闭第 {} 个标签并放弃未保存的修改？", i + 1),
-                    "确认关闭",
-                ),
-                Pending::Remove(item) => match item {
-                    Item::Folder(i) => (
-                        format!(
-                            "移除目录「{}」？其中的收藏将回到未分组。",
-                            self.library.folders[*i]
-                        ),
-                        "移除目录",
-                    ),
-                    Item::Favorite(i) => (
-                        format!("移除收藏 {}？", self.library.favorites[*i].draft.title()),
-                        "移除收藏",
-                    ),
-                    _ => ("移除这条历史记录？".to_string(), "移除记录"),
-                },
-                Pending::Attach(t) => (
+    pub(super) fn confirmation(&self, p: &Pending, cx: &Context<Self>) -> Div {
+        let (note, ok) = match p {
+            Pending::Close(i) => (
+                format!("关闭第 {} 个标签并放弃未保存的修改？", i + 1),
+                "确认关闭",
+            ),
+            Pending::Remove(item) => match item {
+                Item::Folder(i) => (
                     format!(
-                        "向 PID {} 挂载 Arthas，HTTP 端口 {}。仅在可信的开发环境使用。",
-                        t.pid, t.port
+                        "移除目录「{}」？其中的收藏将回到未分组。",
+                        self.library.folders[*i]
                     ),
-                    "确认连接",
+                    "移除目录",
                 ),
-                Pending::Save(d) => (
-                    format!(
-                        "将 {} 及当前参数明文保存到本机，请先去掉敏感信息。",
-                        d.title()
-                    ),
-                    "确认收藏",
+                Item::Favorite(i) => (
+                    format!("移除收藏 {}？", self.library.favorites[*i].draft.title()),
+                    "移除收藏",
                 ),
-                Pending::Invoke(request) => (
-                    format!(
-                        "PID {}  ·  {}  ·  {}  ·  将真实调用方法，可能写库或发消息。",
-                        request.target.pid,
-                        request.output.label(),
-                        request.draft.title()
-                    ),
-                    "确认执行",
+                _ => ("移除这条历史记录？".to_string(), "移除记录"),
+            },
+            Pending::Attach(t) => (
+                format!(
+                    "向 PID {} 挂载 Arthas，HTTP 端口 {}。仅在可信的开发环境使用。",
+                    t.pid, t.port
                 ),
-            };
-            return row()
-                .flex_none()
-                .rounded_md()
-                .p_2()
-                .bg(rgb(0xfff3da))
-                .text_color(rgb(0x925108))
-                .child(icon("triangle-alert"))
-                .child(
-                    div()
-                        .id("confirm-note")
-                        .min_w_0()
-                        .flex_1()
-                        .max_h(px(66.))
-                        .overflow_y_scroll()
-                        .tooltip(hint(note.clone()))
-                        .child(note),
-                )
-                .child(btn(cx, "cancel", "取消", "", Act::Cancel))
-                .child(btn(cx, "ok", ok, "check", Act::Confirm));
-        }
+                "确认连接",
+            ),
+            Pending::Save(d) => (
+                format!(
+                    "方法和参数将明文保存在本机，请先去掉敏感信息。\n{}",
+                    d.title()
+                ),
+                "确认收藏",
+            ),
+            Pending::Invoke(request) => (
+                format!(
+                    "PID {}  ·  {}  ·  将真实调用方法，可能写库或发消息。\n{}.{}",
+                    request.target.pid,
+                    request.output.label(),
+                    request.draft.class,
+                    request.draft.signature()
+                ),
+                "确认执行",
+            ),
+        };
         row()
             .flex_none()
-            .h(px(43.))
-            .child(btn(cx, "save", "收藏", "star", Act::Save))
-            .child(div().flex_1())
-            .child(btn(
-                cx,
-                "preview",
-                "预览命令",
-                "square-terminal",
-                Act::Preview,
-            ))
-            .child(btn(
-                cx,
-                "run",
-                if self.busy {
-                    "处理中…"
-                } else {
-                    "执行方法"
-                },
-                "play",
-                Act::Invoke,
-            ))
+            .rounded_md()
+            .p_2()
+            .bg(rgb(0xfff3da))
+            .text_color(rgb(0x925108))
+            .child(icon("triangle-alert"))
+            .child(
+                div()
+                    .id("confirm-note")
+                    .min_w_0()
+                    .flex_1()
+                    .max_h(px(66.))
+                    .overflow_y_scroll()
+                    .tooltip(hint(note.clone()))
+                    .child(note),
+            )
+            .child(btn(cx, "cancel", "取消", "", Act::Cancel))
+            .child(btn(cx, "ok", ok, "check", Act::Confirm))
+    }
+}
+
+fn argument_hint(types: &str) -> String {
+    if types.is_empty() {
+        "无参方法填写 []".into()
+    } else if types.contains(',') {
+        format!(
+            "按声明顺序填写 {} 个参数，使用 JSON 数组",
+            types.split(',').count()
+        )
+    } else if matches!(types, "java.lang.String" | "String") {
+        "字符串用双引号包裹，例如 \"JD123456\"".into()
+    } else {
+        "单个参数直接填写，无需外层数组".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::argument_hint;
+
+    #[test]
+    fn hints_follow_argument_shape() {
+        assert!(argument_hint("").contains("[]"));
+        assert!(argument_hint("java.lang.String").contains("双引号"));
+        assert!(argument_hint("demo.Request").contains("无需外层数组"));
+        assert!(argument_hint("int, java.lang.String, boolean").contains("3 个参数"));
     }
 }

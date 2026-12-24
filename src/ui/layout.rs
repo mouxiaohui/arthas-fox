@@ -29,7 +29,7 @@ impl Render for MainWindow {
             })
             .unwrap_or_else(|| "未连接".into());
         let header = row()
-            .h(px(54.))
+            .h(px(48.))
             .flex_none()
             .bg(rgb(WHITE))
             .border_b_1()
@@ -95,7 +95,7 @@ impl Render for MainWindow {
             ));
         let footer = row()
             .px_5()
-            .h(px(35.))
+            .h(px(29.))
             .flex_none()
             .bg(rgb(WHITE))
             .border_t_1()
@@ -113,14 +113,15 @@ impl Render for MainWindow {
             col()
                 .min_h_0()
                 .flex_1()
-                .p_3()
-                .gap_3()
-                .when(!self.tab().viewer.maximized, |d| d.child(self.config(cx)))
-                .child(self.editors(cx))
-                .when(
-                    !self.tab().viewer.maximized || self.pending.is_some(),
-                    |d| d.child(self.controls(cx)),
-                ),
+                .p_2()
+                .gap_2()
+                .when(!self.tab().viewer.maximized, |d| {
+                    d.child(self.config(window, cx))
+                })
+                .when_some(self.pending.as_ref(), |d, pending| {
+                    d.child(self.confirmation(pending, cx))
+                })
+                .child(self.editors(cx)),
         );
         let width = (window.viewport_size().width - px(715.)).clamp(px(218.), px(500.));
         let panels = h_resizable("workspace")

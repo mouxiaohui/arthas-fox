@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "class": "demo.StudioDemo",
+  "method": "track",
+  "types": ["java.lang.String"],
+  "args": "JD123456",
+  "mode": "instance"
+}

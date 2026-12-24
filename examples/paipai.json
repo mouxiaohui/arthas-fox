@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "class": "com.aiguo.alpha.tripartite.sdk.jd.PpSdk",
+  "method": "queryLogisticsTrack",
+  "types": ["com.jd.open.api.sdk.domain.paipai.JosErpLogisticsReadRpcService.request.query.LogisticsQueryRequest"],
+  "args": {"logisticsNo": ""},
+  "depth": 3,
+  "mode": "instance"
+}

@@ -1,0 +1,11 @@
+/.build/
+/target/
+/dist/
+*.class
+/arthas-output/
+/ArthasStudio-*-win-x64.zip
+/ArthasFox-*-win-x64.zip
+/.idea/
+/.vs/
+*.pdb
+/.openidea/

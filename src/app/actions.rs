@@ -1,0 +1,162 @@
+use super::{Choice, MainWindow, Section, ViewAction, execution::Invocation};
+use anyhow::{Context as _, Result};
+use arthas_fox::{
+    arthas::Target,
+    invoke::{Draft, Mode},
+    library::{Edit, Item},
+};
+use gpui_kit::{Context, Window};
+
+pub(crate) enum Pending {
+    Invoke(Invocation),
+    Save(Draft),
+    Attach(Target),
+    Close(usize),
+    Remove(Item),
+}
+#[derive(Clone)]
+pub(crate) enum Act {
+    Scan,
+    Connect,
+    Attach(u32),
+    Classes,
+    Methods,
+    Pick(Choice),
+    Mode(Mode),
+    Depth,
+    Template,
+    Format,
+    Save,
+    Open(Draft),
+    Remove(Item),
+    Move(Item, Item),
+    StartEdit(Edit),
+    ApplyEdit,
+    EndEdit,
+    ToggleFolder(String),
+    Section(Section),
+    Search,
+    BackFromSearch,
+    Select(usize),
+    Close(usize),
+    Preview,
+    View(ViewAction),
+    Copy,
+    Invoke,
+    Confirm,
+    Cancel,
+    New,
+}
+
+impl Act {
+    fn begin(&self, busy: bool, pending: &mut Option<Pending>) -> bool {
+        if busy {
+            return false;
+        }
+        // 查找和最大化只影响显示，可以保留待确认操作。其他编辑或切换动作会使旧确认失效。
+        if !matches!(
+            self,
+            Act::Confirm | Act::View(ViewAction::Find | ViewAction::Maximize)
+        ) {
+            *pending = None;
+        }
+        true
+    }
+}
+
+impl MainWindow {
+    pub(crate) fn action(&mut self, action: Act, w: &mut Window, cx: &mut Context<Self>) {
+        if !action.begin(self.busy, &mut self.pending) {
+            return;
+        }
+        self.error = false;
+        let organizational =
+            matches!(
+                action,
+                Act::ApplyEdit | Act::Move(..) | Act::View(_) | Act::Copy
+            ) || matches!(self.pending, Some(Pending::Remove(_) | Pending::Save(_)));
+        if let Err(e) = self.handle(action, w, cx) {
+            if organizational {
+                self.error = true;
+                self.status = format!("{e:#}");
+            } else {
+                self.fail(format!("{e:#}"), w, cx)
+            }
+        }
+        cx.notify();
+    }
+    fn handle(&mut self, action: Act, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        match action {
+            Act::Scan => self.scan(w, cx),
+            Act::Connect => self.toggle_connection(w, cx)?,
+            Act::Attach(pid) => self.request_attach(pid, cx)?,
+            Act::Classes => self.search_classes(w, cx)?,
+            Act::Methods => self.load_methods(w, cx)?,
+            Act::Pick(choice) => self.pick(choice, w, cx)?,
+            Act::Mode(m) => self.tab_mut().mode = m,
+            Act::Depth => self.tab_mut().depth = self.tab().depth % 5 + 1,
+            Act::Format => self.tab().set_args(&self.tab().draft(cx)?.args, w, cx),
+            Act::Template => self.populate_template(w, cx)?,
+            Act::Save => self.request_save(cx)?,
+            Act::Open(draft) => self.open_tab(draft, w, cx),
+            Act::Select(index) => self.activate_tab(index),
+            Act::Close(index) => self.request_close(index, w, cx),
+            Act::New => self.new_tab(w, cx),
+            Act::Section(section) => self.toggle_section(section, w, cx),
+            Act::BackFromSearch => self.back_from_search(),
+            Act::Search => self.start_search(w, cx),
+            Act::ToggleFolder(name) => self.toggle_folder(name),
+            Act::StartEdit(edit) => self.start_edit(edit, w, cx),
+            Act::ApplyEdit => self.apply_edit(cx)?,
+            Act::EndEdit => self.editing = None,
+            Act::Move(from, to) => self.move_item(from, to)?,
+            Act::Remove(item) => {
+                self.editing = None;
+                self.pending = Some(Pending::Remove(item));
+            }
+            Act::Preview | Act::Invoke => self.prepare(matches!(action, Act::Invoke), w, cx)?,
+            Act::View(action) => self.result_action(action, w, cx)?,
+            Act::Copy => self.copy(cx)?,
+            Act::Cancel => self.status = "操作已取消".into(),
+            Act::Confirm => match self.pending.take().context("没有待确认的操作")? {
+                Pending::Close(i) => self.close_tab(i, w, cx),
+                Pending::Remove(item) => self.remove_item(item)?,
+                Pending::Attach(target) => self.attach(target, w, cx)?,
+                Pending::Save(draft) => self.save_favorite(draft, cx)?,
+                Pending::Invoke(request) => self.execute(request, w, cx)?,
+            },
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Act, Pending, ViewAction};
+    #[test]
+    fn busy_rejects_actions_and_only_non_mutating_views_keep_confirmation() {
+        let mut pending = Some(Pending::Close(1));
+        for action in [Act::Confirm, Act::Invoke, Act::New, Act::Select(2)] {
+            assert!(!action.begin(true, &mut pending));
+            assert!(pending.is_some());
+        }
+        for action in [
+            Act::View(ViewAction::Find),
+            Act::View(ViewAction::Maximize),
+            Act::Confirm,
+        ] {
+            assert!(action.begin(false, &mut pending));
+            assert!(pending.is_some());
+        }
+        for action in [
+            Act::Cancel,
+            Act::Select(1),
+            Act::View(ViewAction::Format(false)),
+            Act::Connect,
+        ] {
+            pending = Some(Pending::Close(1));
+            assert!(action.begin(false, &mut pending));
+            assert!(pending.is_none());
+        }
+    }
+}

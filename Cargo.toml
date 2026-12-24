@@ -1,0 +1,40 @@
+[package]
+name = "arthas-fox"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "arthas-fox"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[[test]]
+name = "live_tests"
+path = "tests/live_tests.rs"
+required-features = ["live-tests"]
+
+[features]
+default = ["desktop"]
+desktop = ["dep:gpui-kit"]
+live-tests = []
+
+[dependencies]
+base64 = "0.22"
+gpui-kit = { optional = true, version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+serde_json_path = "0.7.2"
+anyhow = "1"
+ureq = { version = "3", default-features = false, features = ["json"] }
+
+[profile.dev]
+debug = 0
+incremental = false
+
+# Embed Kit icons in the portable Windows build, including local debug builds.
+[profile.dev.package.gpui-kit-assets]
+debug-assertions = false
+
+[profile.dev.package.rust-embed]
+debug-assertions = false

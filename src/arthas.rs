@@ -145,13 +145,45 @@ impl Target {
         Ok(Value::Object(obj))
     }
 
+    fn resolve_loader(self, draft: &Draft, hash: &str) -> Result<String> {
+        self.verify()?;
+        let methods = self.signatures(&draft.class, hash, &draft.method)?;
+        let loader = verify_signature(&methods, draft, hash)?;
+        Ok(if hash.is_empty() { loader } else { hash }.to_owned())
+    }
+
+    /// 核验 PID 和方法签名，返回预览与执行共用的加载器哈希和输出方式。
+    ///
+    /// 空 `hash` 仅在同名方法来自唯一加载器时自动解析。指定的加载器必须匹配。
+    /// 启动类加载器返回空哈希，命令省略 `-c`。仅在 `json` 为真时探测序列化库。
+    /// 准备失败时业务方法尚未执行。
+    pub fn prepare_invocation(
+        self,
+        draft: &Draft,
+        hash: &str,
+        json: bool,
+    ) -> Result<(String, Output)> {
+        let loader = self.resolve_loader(draft, hash)?;
+        let output = if json {
+            self.probe_output(&loader)?
+        } else {
+            Output::Text
+        };
+        Ok((loader, output))
+    }
+
     /// 依次探测 Fastjson、Fastjson2 和 Jackson，返回首个可用的 JSON 输出方式。
+    /// 已知目标方法时使用 [`Self::prepare_invocation`]，避免空哈希探测到系统加载器。
     ///
     /// # Errors
     ///
     /// 目标核验失败、探测请求异常或所有探测均未通过时返回错误。此时尚未调用业务方法。
     pub fn detect_output(self, hash: &str) -> Result<Output> {
         self.verify()?;
+        self.probe_output(hash)
+    }
+
+    fn probe_output(self, hash: &str) -> Result<Output> {
         // 探测可能尝试多个序列化库。每次都用固定值，避免重复执行业务方法。
         for output in [Output::Fastjson, Output::Fastjson2, Output::Jackson] {
             if self.supports(output, hash)? {
@@ -186,10 +218,8 @@ impl Target {
     /// 命令发出后，超时、断连或序列化失败都可能发生在业务方法执行之后。
     /// 此时应先核实业务状态，切勿自动重试。
     pub fn invoke(self, draft: &Draft, hash: &str, output: Output) -> Result<String> {
-        let command = draft.command_with(hash, output)?;
-        self.verify()?;
-        let methods = self.signatures(&draft.class, hash, &draft.method)?;
-        verify_signature(&methods, draft, hash)?;
+        let loader = self.resolve_loader(draft, hash)?;
+        let command = draft.command_with(&loader, output)?;
         value(self.port, &command).context("调用未取得正常结果，请核实业务状态，避免重复操作")
     }
 }
@@ -207,7 +237,7 @@ pub struct Signature {
     pub is_static: bool,
 }
 
-fn verify_signature(methods: &[Signature], draft: &Draft, hash: &str) -> Result<()> {
+fn verify_signature<'a>(methods: &'a [Signature], draft: &Draft, hash: &str) -> Result<&'a str> {
     // 未指定 -c 时要先确定加载器。即使只有一个重载匹配，也不能据此替 JVM 选择同名类。
     if hash.is_empty()
         && let Some(first) = methods.first()
@@ -223,12 +253,20 @@ fn verify_signature(methods: &[Signature], draft: &Draft, hash: &str) -> Result<
             && m.types == draft.types
             && m.is_static == (draft.mode == Mode::Static)
     });
-    ensure!(
-        matches.next().is_some(),
-        "没有匹配的 public 方法，请核对参数类型、调用方式和 ClassLoader Hash"
-    );
+    let matched = matches
+        .next()
+        .context("没有匹配的 public 方法，请核对参数类型、调用方式和 ClassLoader Hash")?;
     ensure!(matches.next().is_none(), "匹配到多个相同签名，未执行");
-    Ok(())
+    // Arthas 4 用字符串 "null" 标记启动类加载器。它与响应缺失哈希字段的情况不同。
+    if matched.hash == "null" {
+        return Ok("");
+    }
+    ensure!(
+        !matched.hash.is_empty(),
+        "Arthas 未返回目标方法的 ClassLoader Hash，未执行"
+    );
+    loader_option(&matched.hash)?;
+    Ok(&matched.hash)
 }
 
 #[cfg(test)]
@@ -252,8 +290,15 @@ mod tests {
                 ..no_args.clone()
             },
         ];
-        verify_signature(&methods, &d, "").unwrap();
-        verify_signature(&methods, &d, "ABC").unwrap();
+        assert_eq!(verify_signature(&methods, &d, "").unwrap(), "abc");
+        assert_eq!(verify_signature(&methods, &d, "ABC").unwrap(), "abc");
+        for hash in ["", "invalid"] {
+            let method = Signature {
+                hash: hash.into(),
+                ..no_args.clone()
+            };
+            assert!(verify_signature(&[method], &d, "").is_err());
+        }
         assert!(verify_signature(&methods, &d, "def").is_err());
         d.mode = Mode::Static;
         assert!(verify_signature(&methods, &d, "abc").is_err());

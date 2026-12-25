@@ -1,4 +1,4 @@
-use super::{MainWindow, Pending, read};
+use super::{MainWindow, Pending, read, write};
 use anyhow::{Result, ensure};
 use arthas_fox::{
     arthas::Target,
@@ -43,29 +43,39 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let draft = self.tab().draft(cx)?;
-        let hash = read(&self.tab().hash, cx);
+        let hash = self.tab().specified_hash(cx);
+        let json = self.tab().viewer.json;
         draft.command(&hash)?;
         if execute {
             self.target()?;
         }
-        if self.tab().viewer.json
-            && let Some(t) = self.target
-        {
-            let loader = hash.clone();
+        if let Some(t) = self.target {
             self.run(
-                "正在检测 JSON 序列化库，尚未调用业务方法…",
+                "正在核对方法签名、加载器和输出方式，尚未调用业务方法…",
                 w,
                 cx,
-                move || t.detect_output(&loader),
-                move |s, output, w, cx| s.preview(execute, draft, hash, output, w, cx),
+                move || {
+                    let (loader, output) = t.prepare_invocation(&draft, &hash, json)?;
+                    Ok((draft, hash, loader, output))
+                },
+                move |s, (draft, hash, loader, output), w, cx| {
+                    ensure!(
+                        s.target == Some(t)
+                            && s.tab().draft(cx)? == draft
+                            && s.tab().specified_hash(cx) == hash
+                            && s.tab().viewer.json == json,
+                        "内容已变更，请重新预览或执行"
+                    );
+                    if hash.is_empty() && !loader.is_empty() {
+                        s.tab_mut().auto_hash = Some(loader.clone());
+                        write(&s.tab().hash, &loader, w, cx);
+                    }
+                    s.preview(execute, draft, loader, output, w, cx)
+                },
             );
             return Ok(());
         }
-        let output = if self.tab().viewer.json {
-            Output::Fastjson
-        } else {
-            Output::Text
-        };
+        let output = if json { Output::Fastjson } else { Output::Text };
         self.preview(execute, draft, hash, output, w, cx)
     }
     fn preview(

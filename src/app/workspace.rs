@@ -34,6 +34,7 @@ pub struct Tab {
     pub method: Field,
     pub types: Field,
     pub hash: Field,
+    pub(super) auto_hash: Option<String>,
     pub json_path: Field,
     pub bean: Field,
     pub args: Entity<TextareaState>,
@@ -69,6 +70,7 @@ impl Tab {
             method: field("方法名", d.method),
             types: field("无参留空，多个类型用英文逗号分隔", d.types.join(", ")),
             hash: field("自动识别", String::new()),
+            auto_hash: None,
             bean: field("Bean 名", d.bean),
             json_path: field("JSONPath · $.data.list[0]", String::new()),
             args: cx.new(|cx| TextareaState::new(w, cx).default_value(pretty(&d.args))),
@@ -87,9 +89,21 @@ impl Tab {
             panel: "执行结果".into(),
             _subscriptions: Vec::new(),
         };
-        for f in [&tab.class, &tab.method, &tab.types] {
+        for f in [&tab.class, &tab.method, &tab.types, &tab.hash] {
             tab._subscriptions
-                .push(cx.subscribe(f, |_, _, e: &InputEvent, cx| {
+                .push(cx.subscribe_in(f, w, |s, field, e: &InputEvent, w, cx| {
+                    if matches!(e, InputEvent::Change) {
+                        let tab = s.tab_mut();
+                        if field == &tab.hash && tab.auto_hash.as_deref() != Some(&read(field, cx))
+                        {
+                            tab.auto_hash = None;
+                        }
+                        if (field == &tab.class || field == &tab.method)
+                            && tab.auto_hash.take().is_some()
+                        {
+                            write(&tab.hash, "", w, cx);
+                        }
+                    }
                     if matches!(e, InputEvent::Change | InputEvent::Focus | InputEvent::Blur) {
                         cx.notify()
                     }
@@ -97,10 +111,19 @@ impl Tab {
         }
         tab
     }
+    // 自动回填只展示本次解析结果。下次查询仍需检查是否出现了新的同名类。
+    pub(super) fn specified_hash(&self, cx: &App) -> String {
+        if self.auto_hash.is_some() {
+            String::new()
+        } else {
+            read(&self.hash, cx)
+        }
+    }
     pub fn modified(&self, cx: &App) -> bool {
-        self.draft(cx).as_ref().ok() != Some(&self.original) || !read(&self.hash, cx).is_empty()
+        self.draft(cx).as_ref().ok() != Some(&self.original) || !self.specified_hash(cx).is_empty()
     }
     pub fn reset_target(&mut self, w: &mut Window, cx: &mut App) {
+        self.auto_hash = None;
         write(&self.hash, "", w, cx);
         if !self.choices.is_empty() || self.viewer.preview.is_some() {
             self.show("执行结果", String::new(), w, cx);

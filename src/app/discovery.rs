@@ -26,7 +26,7 @@ impl MainWindow {
         Ok(())
     }
     pub(super) fn load_methods(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let hash = read(&self.tab().hash, cx);
+        let hash = self.tab().specified_hash(cx);
         let target = self.target()?;
         let class = read(&self.tab().class, cx);
         self.run(
@@ -53,6 +53,7 @@ impl MainWindow {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.tab_mut().auto_hash = None;
         match choice {
             Choice::Class(name, hash) => {
                 write(&self.tab().class, name, w, cx);

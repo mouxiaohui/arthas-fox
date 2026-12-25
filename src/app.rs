@@ -19,7 +19,7 @@ use arthas_fox::{
 };
 use connection::KnownPorts;
 use gpui_kit::{
-    component::{Theme, ThemeMode, input::InputState},
+    component::{Theme, ThemeMode, TitleBar, input::InputState},
     *,
 };
 use std::{env, path::Path};
@@ -175,10 +175,10 @@ pub(crate) fn run() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Arthas Fox".into()),
-                        ..Default::default()
+                        ..TitleBar::title_bar_options()
                     }),
                     window_min_size: Some(size(px(990.), px(665.))),
-                    ..Default::default()
+                    ..TitleBar::window_options()
                 },
                 cx,
                 |w, cx| cx.new(|cx| MainWindow::new(w, cx)),

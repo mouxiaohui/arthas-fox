@@ -6,6 +6,7 @@ mod connection;
 mod discovery;
 mod execution;
 mod favorites;
+mod tabs;
 mod viewer;
 mod workspace;
 
@@ -22,6 +23,7 @@ use gpui_kit::{
     *,
 };
 use std::{env, path::Path};
+pub(crate) use tabs::CloseScope;
 pub(crate) use viewer::ViewAction;
 pub(crate) use workspace::Section;
 use workspace::{Tab, field};
@@ -37,7 +39,12 @@ pub(crate) struct MainWindow {
     pub(crate) manual_port: bool,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active: usize,
+    pub(crate) pinned_count: usize,
+    pub(crate) pinned_scroll: ScrollHandle,
     pub(crate) tab_scroll: ScrollHandle,
+    pub(crate) tab_name: Field,
+    pub(crate) renaming_tab: bool,
+    pub(crate) tab_menu_open: bool,
     pub(crate) section: Option<Section>,
     before_search: Option<Section>,
     pub(crate) query: Field,
@@ -84,7 +91,12 @@ impl MainWindow {
             manual_port: false,
             tabs: vec![Tab::new(d, w, cx)],
             active: 0,
+            pinned_count: 0,
+            pinned_scroll: ScrollHandle::new(),
             tab_scroll: ScrollHandle::new(),
+            tab_name: field("留空恢复默认名称", String::new(), w, cx),
+            renaming_tab: false,
+            tab_menu_open: false,
             section: Some(Section::Jvm),
             before_search: None,
             query: field("搜索类、方法、别名或目录", String::new(), w, cx),
@@ -147,7 +159,7 @@ impl MainWindow {
 }
 pub(crate) fn run() {
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Light, None, cx);

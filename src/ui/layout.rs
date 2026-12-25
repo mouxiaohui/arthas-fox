@@ -1,17 +1,23 @@
 use super::{
     components::{btn, col, hint, icon, label, row, tap, title},
-    theme::{BLUE, GRAY, INK, LINE, PANEL, WHITE},
+    theme::{GRAY, INK, LINE, PANEL, WHITE},
 };
 use crate::app::{Act, MainWindow, Section};
 use arthas_fox::arthas::Process;
 use gpui_kit::{
-    component::{
-        Sizable,
-        resizable::{h_resizable, resizable_panel},
-    },
+    component::resizable::{h_resizable, resizable_panel},
     prelude::FluentBuilder as _,
     *,
 };
+use std::sync::{Arc, LazyLock};
+
+static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../../assets/arthas-fox.svg").to_vec(),
+    ))
+});
+
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let connected = self.target.is_some();
@@ -38,15 +44,7 @@ impl Render for MainWindow {
             .child(
                 row()
                     .flex_none()
-                    .child(
-                        row()
-                            .size(px(30.))
-                            .justify_center()
-                            .rounded_md()
-                            .bg(rgb(BLUE))
-                            .text_color(rgb(WHITE))
-                            .child(icon("square-terminal").with_size(px(20.))),
-                    )
+                    .child(img(LOGO.clone()).size(px(30.)).flex_none())
                     .child(title("Arthas Fox").text_size(px(17.))),
             )
             .child(

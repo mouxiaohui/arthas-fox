@@ -1,6 +1,6 @@
 use super::{
-    Act, Choice, Field, MainWindow, Pending, ViewAction, arguments::ArgumentError, read,
-    viewer::Viewer, write,
+    Act, Choice, Field, MainWindow, ViewAction, arguments::ArgumentError, read, viewer::Viewer,
+    write,
 };
 use anyhow::{Context as _, Result};
 use arthas_fox::{
@@ -33,6 +33,8 @@ impl Section {
     }
 }
 pub struct Tab {
+    pub name: String,
+    pub favorite_alias: String,
     pub class: Field,
     pub method: Field,
     pub types: Field,
@@ -67,13 +69,42 @@ pub fn field(
 }
 impl Tab {
     pub fn new(d: Draft, w: &mut Window, cx: &mut Context<MainWindow>) -> Self {
+        let text = pretty(&d.args);
+        Self::with_text(d, text, String::new(), w, cx)
+    }
+
+    // 复制编辑器原文，保留尚未写完的 JSON 和原有的修改判断基准。响应和自动解析状态不共享。
+    pub(super) fn duplicate(&self, w: &mut Window, cx: &mut Context<MainWindow>) -> Self {
+        let mut copy = Self::with_text(
+            self.form(cx),
+            self.args.read(cx).value().to_string(),
+            self.specified_hash(cx),
+            w,
+            cx,
+        );
+        copy.original = self.original.clone();
+        copy.name = self.name.clone();
+        copy.favorite_alias = self.favorite_alias.clone();
+        copy.advanced = self.advanced;
+        copy
+    }
+
+    fn with_text(
+        d: Draft,
+        text: String,
+        hash: String,
+        w: &mut Window,
+        cx: &mut Context<MainWindow>,
+    ) -> Self {
         let original = d.clone();
         let mut field = |label, value| field(label, value, w, cx);
         let mut tab = Self {
+            name: String::new(),
+            favorite_alias: String::new(),
             class: field("类名或完整路径", d.class),
             method: field("方法名", d.method),
             types: field("无参留空，多个类型用英文逗号分隔", d.types.join(", ")),
-            hash: field("自动识别", String::new()),
+            hash: field("自动识别", hash),
             auto_hash: None,
             bean: field("Bean 名", d.bean),
             json_path: field("JSONPath · $.data.list[0]", String::new()),
@@ -82,7 +113,7 @@ impl Tab {
                     .language("json")
                     .soft_wrap(true)
                     .active_line_only_when_focused(true)
-                    .default_value(pretty(&d.args))
+                    .default_value(text)
             }),
             argument_error: None,
             output: cx.new(|cx| {
@@ -198,13 +229,16 @@ impl MainWindow {
     pub fn tab_mut(&mut self) -> &mut Tab {
         &mut self.tabs[self.active]
     }
-    pub fn select_tab(&mut self, i: usize) {
-        self.active = i;
-        self.tab_scroll.scroll_to_item(i);
-    }
-
-    pub(super) fn open_tab(&mut self, draft: Draft, w: &mut Window, cx: &mut Context<Self>) {
-        self.tabs.push(Tab::new(draft, w, cx));
+    pub(super) fn open_tab(
+        &mut self,
+        draft: Draft,
+        alias: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut tab = Tab::new(draft, w, cx);
+        tab.favorite_alias = alias;
+        self.tabs.push(tab);
         self.select_tab(self.tabs.len() - 1);
         if self.section == Some(Section::Search) {
             self.back_from_search();
@@ -216,20 +250,13 @@ impl MainWindow {
         self.select_tab(i);
         self.status = format!("标签 {}  ·  {}", i + 1, self.tab().panel);
     }
-    pub(super) fn request_close(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs[i].modified(cx) {
-            self.pending = Some(Pending::Close(i));
-        } else {
-            self.close_tab(i, w, cx);
-        }
-    }
     pub(super) fn new_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut draft = Draft::example();
         draft.class.clear();
         draft.method.clear();
         draft.types.clear();
         draft.args = serde_json::json!([]);
-        self.open_tab(draft, w, cx);
+        self.open_tab(draft, String::new(), w, cx);
         self.focus_input(&self.tab().class, w, cx);
     }
     pub(super) fn toggle_section(&mut self, section: Section, w: &mut Window, cx: &mut App) {
@@ -256,13 +283,6 @@ impl MainWindow {
         write(&self.query, "", w, cx);
         self.focus_input(&self.query, w, cx);
     }
-    pub(super) fn close_tab(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.len() == 1 {
-            self.new_tab(w, cx);
-        }
-        self.tabs.remove(i);
-        self.select_tab(active_after_close(self.active, i, self.tabs.len()));
-    }
     pub fn reset_target(&mut self, w: &mut Window, cx: &mut App) {
         for tab in &mut self.tabs {
             tab.reset_target(w, cx)
@@ -275,13 +295,23 @@ impl MainWindow {
         self.library.search(&read(&self.query, cx))
     }
     pub fn open_item(&self, item: Item) -> Act {
-        Act::Open(match item {
-            Item::Favorite(i) => self.library.favorites[i].draft.clone(),
-            Item::History(i) => self.library.history[i].clone(),
+        match item {
+            Item::Favorite(i) => {
+                let favorite = &self.library.favorites[i];
+                Act::Open(favorite.draft.clone(), favorite.label.name.clone())
+            }
+            Item::History(i) => Act::Open(self.library.history[i].clone(), String::new()),
             _ => unreachable!(),
-        })
+        }
     }
     pub fn setup_keys(&self, cx: &mut Context<Self>) {
+        cx.subscribe(&self.tab_name, |s, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Blur) && s.renaming_tab {
+                s.finish_tab_name(true, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe(&self.process_query, |s, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 s.process_scroll.scroll_to_item(0);
@@ -305,10 +335,17 @@ impl MainWindow {
                 return;
             }
             let _ = weak.update(cx, |s, cx| {
-                if s.busy {
+                if s.busy || s.tab_menu_open {
                     return;
                 }
-                let action = if key == "f" {
+                let action = if s.renaming_tab && s.tab_name.read(cx).focus_handle(cx).is_focused(w)
+                {
+                    match key {
+                        "enter" => Act::ApplyTabName,
+                        "escape" => Act::CancelTabName,
+                        _ => return,
+                    }
+                } else if key == "f" {
                     let args_focused = !s.tab().viewer.maximized
                         && s.tab().args.read(cx).has_selection_focus(w, cx);
                     match (k.modifiers.control, k.modifiers.alt, k.modifiers.shift) {
@@ -371,28 +408,5 @@ impl MainWindow {
             });
         })
         .detach();
-    }
-}
-
-fn active_after_close(active: usize, removed: usize, remaining: usize) -> usize {
-    if removed < active {
-        active - 1
-    } else {
-        active.min(remaining - 1)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::active_after_close;
-
-    #[test]
-    fn close_keeps_active_tab_or_selects_a_neighbor() {
-        assert_eq!(active_after_close(2, 0, 3), 1);
-        assert_eq!(active_after_close(1, 1, 3), 1);
-        assert_eq!(active_after_close(3, 3, 3), 2);
-        assert_eq!(active_after_close(0, 2, 2), 0);
-        // 关闭唯一标签时，先在索引 1 新建标签，再移除索引 0 的旧标签。
-        assert_eq!(active_after_close(1, 0, 1), 0);
     }
 }

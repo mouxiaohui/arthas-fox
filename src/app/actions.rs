@@ -1,4 +1,4 @@
-use super::{Choice, MainWindow, Section, ViewAction, execution::Invocation};
+use super::{Choice, CloseScope, MainWindow, Section, ViewAction, execution::Invocation};
 use anyhow::{Context as _, Result};
 use arthas_fox::{
     arthas::Process,
@@ -11,7 +11,7 @@ pub(crate) enum Pending {
     Invoke(Invocation),
     Save(Draft),
     Attach(Process),
-    Close(usize),
+    Close(Vec<usize>),
     Remove(Item),
 }
 #[derive(Clone)]
@@ -32,7 +32,7 @@ pub(crate) enum Act {
     FindArgs,
     LocateError,
     Save,
-    Open(Draft),
+    Open(Draft, String),
     Remove(Item),
     Move(Item, Item),
     StartEdit(Edit),
@@ -43,7 +43,13 @@ pub(crate) enum Act {
     Search,
     BackFromSearch,
     Select(usize),
-    Close(usize),
+    Close(usize, CloseScope),
+    RenameTab(usize),
+    ApplyTabName,
+    CancelTabName,
+    DuplicateTab(usize),
+    TogglePin(usize),
+    MoveTab(usize, usize),
     Preview,
     View(ViewAction),
     Copy,
@@ -78,6 +84,9 @@ impl MainWindow {
             return;
         }
         self.error = false;
+        if self.renaming_tab {
+            self.finish_tab_name(!matches!(action, Act::CancelTabName), cx);
+        }
         let organizational =
             matches!(
                 action,
@@ -123,9 +132,14 @@ impl MainWindow {
             Act::LocateError => self.tab().locate_error(w, cx),
             Act::Template => self.populate_template(w, cx)?,
             Act::Save => self.request_save(cx)?,
-            Act::Open(draft) => self.open_tab(draft, w, cx),
+            Act::Open(draft, alias) => self.open_tab(draft, alias, w, cx),
             Act::Select(index) => self.activate_tab(index),
-            Act::Close(index) => self.request_close(index, w, cx),
+            Act::Close(index, scope) => self.request_close(index, scope, w, cx),
+            Act::RenameTab(index) => self.rename_tab(index, w, cx),
+            Act::ApplyTabName | Act::CancelTabName => {}
+            Act::DuplicateTab(index) => self.duplicate_tab(index, w, cx),
+            Act::TogglePin(index) => self.toggle_pin(index),
+            Act::MoveTab(from, to) => self.move_tab(from, to),
             Act::New => self.new_tab(w, cx),
             Act::Section(section) => {
                 self.toggle_section(section, w, cx);
@@ -149,7 +163,7 @@ impl MainWindow {
             Act::Copy => self.copy(cx)?,
             Act::Cancel => self.status = "操作已取消".into(),
             Act::Confirm => match self.pending.take().context("没有待确认的操作")? {
-                Pending::Close(i) => self.close_tab(i, w, cx),
+                Pending::Close(indices) => self.close_tabs(indices, w, cx),
                 Pending::Remove(item) => self.remove_item(item)?,
                 Pending::Attach(process) => self.attach(process, w, cx),
                 Pending::Save(draft) => self.save_favorite(draft, cx)?,
@@ -165,7 +179,7 @@ mod tests {
     use super::{Act, Pending, ViewAction};
     #[test]
     fn busy_rejects_actions_and_only_non_mutating_views_keep_confirmation() {
-        let mut pending = Some(Pending::Close(1));
+        let mut pending = Some(Pending::Close(vec![1]));
         for action in [Act::Confirm, Act::Invoke, Act::New, Act::Select(2)] {
             assert!(!action.begin(true, &mut pending));
             assert!(pending.is_some());
@@ -187,10 +201,14 @@ mod tests {
             Act::ToggleAdvanced,
             Act::Depth(4),
             Act::Select(1),
+            Act::TogglePin(1),
+            Act::DuplicateTab(1),
+            Act::MoveTab(1, 0),
+            Act::RenameTab(1),
             Act::View(ViewAction::Format(false)),
             Act::Connect,
         ] {
-            pending = Some(Pending::Close(1));
+            pending = Some(Pending::Close(vec![1]));
             assert!(action.begin(false, &mut pending));
             assert!(pending.is_none());
         }

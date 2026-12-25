@@ -24,6 +24,14 @@ impl MainWindow {
         let mut library = self.library.clone();
         let folder = library.add(draft.clone());
         self.save(library)?;
+        let alias = self
+            .library
+            .favorites
+            .iter()
+            .find(|f| f.draft == draft)
+            .map(|f| f.label.name.clone())
+            .unwrap_or_default();
+        self.tab_mut().favorite_alias = alias;
         self.tab_mut().original = draft;
         self.collapsed.remove(&folder);
         self.editing = None;
@@ -63,6 +71,14 @@ impl MainWindow {
         let name = read(&self.rename, cx);
         library.edit(op, &name)?;
         self.save(library)?;
+        if let Edit::Rename(Item::Favorite(i)) = op {
+            let favorite = &self.library.favorites[i];
+            for tab in &mut self.tabs {
+                if tab.original == favorite.draft {
+                    tab.favorite_alias.clone_from(&favorite.label.name);
+                }
+            }
+        }
         self.collapsed.remove(&name);
         self.editing = None;
         self.status = "已保存名称".into();

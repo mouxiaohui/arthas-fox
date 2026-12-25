@@ -1,0 +1,2 @@
+// GPUI 的 Windows 窗口从当前 EXE 加载编号为 1 的图标。
+1 ICON "assets/arthas-fox.ico"

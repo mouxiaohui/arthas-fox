@@ -184,8 +184,15 @@ impl MainWindow {
     }
     pub(super) fn confirmation(&self, p: &Pending, cx: &Context<Self>) -> Div {
         let (note, ok) = match p {
-            Pending::Close(i) => (
-                format!("关闭第 {} 个标签并放弃未保存的修改？", i + 1),
+            Pending::Close(indices) => (
+                if indices.len() == 1 {
+                    format!("关闭第 {} 个标签并放弃未保存的修改？", indices[0] + 1)
+                } else {
+                    format!(
+                        "关闭 {} 个标签并放弃其中未保存的修改？固定标签将保留。",
+                        indices.len()
+                    )
+                },
                 "确认关闭",
             ),
             Pending::Remove(item) => match item {

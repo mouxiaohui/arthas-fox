@@ -1,4 +1,4 @@
-# Arthas Fox
+# <img src="assets/arthas-fox.svg" alt="" width="36" height="36" align="absmiddle"> Arthas Fox
 
 Arthas Fox 是一款基于 [Arthas](https://github.com/alibaba/arthas) 的 Windows x64 桌面工具，可在本机正在运行的 Java 进程中调用方法并查看返回值。
 

@@ -11,6 +11,7 @@ if (Test-Path -LiteralPath $archive) { throw "同版本压缩包已存在，已�
 $files = [ordered]@{
     'ArthasFox.exe' = $binary
     'README.md' = 'README.md'
+    'assets/arthas-fox.svg' = 'assets/arthas-fox.svg'
     'LICENSE-LUCIDE' = 'LICENSE-LUCIDE'
     'examples/demo.json' = 'examples/demo.json'
     'examples/paipai.json' = 'examples/paipai.json'

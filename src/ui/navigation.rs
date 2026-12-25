@@ -201,7 +201,7 @@ impl MainWindow {
                 ] {
                     let method = draft.signature();
                     list = list.child(
-                        tap(cx, name, Act::Open(draft))
+                        tap(cx, name, Act::Open(draft, String::new()))
                             .p_2()
                             .rounded_md()
                             .hover(|d| d.bg(rgb(PANEL)))

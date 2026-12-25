@@ -64,7 +64,9 @@ impl Tab {
         self.argument_error = diagnose(self.form(cx), &text);
         let (colors, marker) = self.args.update(cx, |editor, cx| {
             let colors = editor.create_decorations_collection(highlights(&text), cx);
-            let marker = editor.create_decorations_collection(vec![], cx);
+            // 复制的标签一打开就可能含有未完成的 JSON。
+            let marker = editor
+                .create_decorations_collection(syntax_marker(&text, self.syntax_offset()), cx);
             (colors, marker)
         });
         cx.subscribe(&self.args, move |s, editor, event: &InputEvent, cx| {

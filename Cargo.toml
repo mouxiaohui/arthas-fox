@@ -16,7 +16,7 @@ required-features = ["live-tests"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:gpui-kit"]
+desktop = ["dep:gpui-kit", "dep:embed-resource"]
 live-tests = []
 
 [dependencies]
@@ -27,6 +27,9 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 serde_json_path = "0.7.2"
 anyhow = "1"
 ureq = { version = "3", default-features = false, features = ["json"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = { version = "3", optional = true }
 
 [profile.dev]
 debug = 0

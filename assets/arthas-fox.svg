@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="128" height="128">
+  <title>Arthas Fox</title>
+  <rect width="100" height="100" rx="22" fill="#152139"/>
+  <path fill="#FFFFFF" d="M22 18 L81 18 L70 32 L41 32 L38 42 L61 42 L51 55 L35 55 L31 68 L15 68 L27 27 Z"/>
+  <path fill="#FF782D" d="M13 75 C39 78 41 62 58 56.4 L74 56 L77 70.5 C64 91 33 91 13 75 Z"/>
+  <path fill="#FFF5E8" d="M58 56.4 C73 50 81 42 84 29 C91 46 86 61 77 70.5 L73 60 L69 65 Z"/>
+</svg>

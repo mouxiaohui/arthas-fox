@@ -43,6 +43,23 @@ pub(super) fn tap(cx: &Context<MainWindow>, id: impl Into<SharedString>, a: Act)
         .cursor_pointer()
         .on_click(cx.listener(move |s, _, w, cx| s.action(a.clone(), w, cx)))
 }
+pub(super) fn tool(
+    cx: &Context<MainWindow>,
+    id: &'static str,
+    ic: &'static str,
+    tip: &'static str,
+    act: Act,
+) -> Stateful<Div> {
+    tap(cx, id, act)
+        .size(px(28.))
+        .flex_none()
+        .justify_center()
+        .rounded_md()
+        .text_color(rgb(GRAY))
+        .hover(|d| d.bg(rgb(0xeaf1ff)).text_color(rgb(BLUE)))
+        .tooltip(hint(tip.into()))
+        .child(icon(ic))
+}
 pub(super) fn btn(
     cx: &Context<MainWindow>,
     id: &'static str,

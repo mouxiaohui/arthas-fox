@@ -28,6 +28,9 @@ pub(crate) enum Act {
     Depth(u8),
     Template,
     Format,
+    Compact,
+    FindArgs,
+    LocateError,
     Save,
     Open(Draft),
     Remove(Item),
@@ -58,7 +61,10 @@ impl Act {
         // 查找和最大化只影响显示，可以保留待确认操作。其他编辑或切换动作会使旧确认失效。
         if !matches!(
             self,
-            Act::Confirm | Act::View(ViewAction::Find | ViewAction::Maximize)
+            Act::Confirm
+                | Act::FindArgs
+                | Act::LocateError
+                | Act::View(ViewAction::Find | ViewAction::Maximize)
         ) {
             *pending = None;
         }
@@ -89,6 +95,9 @@ impl MainWindow {
     }
     fn handle(&mut self, action: Act, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         match action {
+            Act::Save | Act::Preview | Act::Invoke if self.tab().argument_error.is_some() => {
+                self.tab().locate_error(w, cx);
+            }
             Act::Scan => {
                 self.section = Some(Section::Jvm);
                 self.editing = None;
@@ -103,7 +112,15 @@ impl MainWindow {
             Act::Mode(m) => self.tab_mut().mode = m,
             Act::ToggleAdvanced => self.tab_mut().advanced = !self.tab().advanced,
             Act::Depth(depth) => self.tab_mut().depth = depth,
-            Act::Format => self.tab().set_args(&self.tab().draft(cx)?.args, w, cx),
+            Act::Format | Act::Compact => {
+                self.tab()
+                    .format_arguments(matches!(action, Act::Compact), w, cx)
+            }
+            Act::FindArgs => self.tab().args.update(cx, |editor, cx| {
+                editor.focus(w, cx);
+                editor.open_search(false, cx);
+            }),
+            Act::LocateError => self.tab().locate_error(w, cx),
             Act::Template => self.populate_template(w, cx)?,
             Act::Save => self.request_save(cx)?,
             Act::Open(draft) => self.open_tab(draft, w, cx),
@@ -155,6 +172,8 @@ mod tests {
         }
         for action in [
             Act::View(ViewAction::Find),
+            Act::FindArgs,
+            Act::LocateError,
             Act::View(ViewAction::Maximize),
             Act::Confirm,
         ] {
@@ -163,6 +182,8 @@ mod tests {
         }
         for action in [
             Act::Cancel,
+            Act::Compact,
+            Act::Format,
             Act::ToggleAdvanced,
             Act::Depth(4),
             Act::Select(1),

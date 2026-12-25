@@ -1,4 +1,7 @@
-use super::{Act, Choice, Field, MainWindow, Pending, ViewAction, read, viewer::Viewer, write};
+use super::{
+    Act, Choice, Field, MainWindow, Pending, ViewAction, arguments::ArgumentError, read,
+    viewer::Viewer, write,
+};
 use anyhow::{Context as _, Result};
 use arthas_fox::{
     invoke::{Draft, Mode},
@@ -6,7 +9,7 @@ use arthas_fox::{
     results::pretty,
 };
 use gpui_kit::{
-    component::input::{InputEvent, InputState, TextareaState},
+    component::input::{EditorState, InputEvent, InputState, TextareaState},
     *,
 };
 
@@ -37,7 +40,8 @@ pub struct Tab {
     pub(super) auto_hash: Option<String>,
     pub json_path: Field,
     pub bean: Field,
-    pub args: Entity<TextareaState>,
+    pub args: Entity<EditorState>,
+    pub argument_error: Option<ArgumentError>,
     pub output: Entity<TextareaState>,
     pub viewer: Viewer,
     pub mode: Mode,
@@ -73,7 +77,14 @@ impl Tab {
             auto_hash: None,
             bean: field("Bean 名", d.bean),
             json_path: field("JSONPath · $.data.list[0]", String::new()),
-            args: cx.new(|cx| TextareaState::new(w, cx).default_value(pretty(&d.args))),
+            args: cx.new(|cx| {
+                EditorState::new(w, cx)
+                    .language("json")
+                    .soft_wrap(true)
+                    .active_line_only_when_focused(true)
+                    .default_value(pretty(&d.args))
+            }),
+            argument_error: None,
             output: cx.new(|cx| {
                 TextareaState::new(w, cx)
                     .searchable(true)
@@ -89,11 +100,16 @@ impl Tab {
             panel: "执行结果".into(),
             _subscriptions: Vec::new(),
         };
+        let args_subscription = tab.watch_arguments(cx);
+        tab._subscriptions.push(args_subscription);
         for f in [&tab.class, &tab.method, &tab.types, &tab.hash] {
             tab._subscriptions
                 .push(cx.subscribe_in(f, w, |s, field, e: &InputEvent, w, cx| {
                     if matches!(e, InputEvent::Change) {
                         let tab = s.tab_mut();
+                        if field == &tab.types {
+                            tab.check_arguments(cx);
+                        }
                         if field == &tab.hash && tab.auto_hash.as_deref() != Some(&read(field, cx))
                         {
                             tab.auto_hash = None;
@@ -158,7 +174,8 @@ impl Tab {
         })
     }
     pub fn set_args(&self, v: &serde_json::Value, w: &mut Window, cx: &mut App) {
-        self.args.update(cx, |a, cx| a.set_value(pretty(v), w, cx));
+        self.args
+            .update(cx, |a, cx| a.replace_all(pretty(v), w, cx));
     }
     pub fn hide_result(&mut self) {
         self.viewer.hide();
@@ -291,12 +308,15 @@ impl MainWindow {
                 if s.busy {
                     return;
                 }
-                let action = if key == "f"
-                    && k.modifiers.control
-                    && !k.modifiers.alt
-                    && !k.modifiers.shift
-                {
-                    Act::View(ViewAction::Find)
+                let action = if key == "f" {
+                    let args_focused = !s.tab().viewer.maximized
+                        && s.tab().args.read(cx).has_selection_focus(w, cx);
+                    match (k.modifiers.control, k.modifiers.alt, k.modifiers.shift) {
+                        (true, false, false) if args_focused => Act::FindArgs,
+                        (true, false, false) => Act::View(ViewAction::Find),
+                        (false, true, true) if args_focused => Act::Format,
+                        _ => return,
+                    }
                 } else if s.tab().viewer.is_json()
                     && s.tab().json_path.read(cx).focus_handle(cx).is_focused(w)
                     && key == "enter"

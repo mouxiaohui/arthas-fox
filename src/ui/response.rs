@@ -1,28 +1,11 @@
 use super::{
-    components::{col, hint, icon, input, label, row, tap, title},
+    components::{col, hint, icon, input, label, row, tap, title, tool},
     highlight,
     theme::{BLUE, GRAY, LINE, PANEL},
 };
 use crate::app::{Act, MainWindow, ViewAction, ViewAction::*};
 use gpui_kit::{component::Sizable, prelude::FluentBuilder as _, *};
 
-fn tool(
-    cx: &Context<MainWindow>,
-    id: &'static str,
-    ic: &'static str,
-    tip: &'static str,
-    act: Act,
-) -> Stateful<Div> {
-    tap(cx, id, act)
-        .size(px(28.))
-        .flex_none()
-        .justify_center()
-        .rounded_md()
-        .text_color(rgb(GRAY))
-        .hover(|d| d.bg(rgb(0xeaf1ff)).text_color(rgb(BLUE)))
-        .tooltip(hint(tip.into()))
-        .child(icon(ic))
-}
 fn option(
     cx: &Context<MainWindow>,
     name: &'static str,

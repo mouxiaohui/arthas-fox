@@ -1,85 +1,141 @@
 use super::{
-    components::{btn, card, col, hint, icon, label, row, tap, title},
+    components::{btn, card, col, hint, icon, label, row, tap, title, tool},
     theme::{BLUE, LINE, PANEL},
 };
 use crate::app::{Act, Choice, MainWindow, Pending};
 use arthas_fox::library::Item;
 use gpui_kit::{
     component::{
-        input::Textarea,
+        input::{Editor, Textarea},
         resizable::{h_resizable, resizable_panel},
     },
     *,
 };
 impl MainWindow {
-    pub(super) fn editors(&self, cx: &Context<Self>) -> Div {
-        let head = || {
-            row()
-                .justify_between()
-                .h(px(41.))
-                .px_3()
+    fn argument_editor(&self, cx: &Context<Self>) -> Div {
+        let tab = self.tab();
+        let action = |id, text, act| {
+            tap(cx, id, act)
                 .flex_none()
-                .border_b_1()
-                .border_color(rgb(LINE))
+                .h(px(27.))
+                .px_1()
+                .text_size(px(12.))
+                .text_color(rgb(BLUE))
+                .rounded_md()
+                .hover(|d| d.bg(rgb(0xeaf1ff)))
+                .child(text)
         };
-        let pane = || card().min_w_0().size_full();
-        let sheet = || {
-            div()
-                .flex_1()
-                .min_h_0()
-                .p_3()
-                .font_family("Consolas")
-                .text_size(px(14.))
-        };
-        let types = self.tab().types.read(cx).value();
-        let tip = argument_hint(types.trim());
-        let left = pane()
-            .child(
-                head()
+        let footer = row()
+            .flex_none()
+            .min_w_0()
+            .h(px(31.))
+            .px_2()
+            .gap_1()
+            .border_t_1()
+            .border_color(rgb(LINE))
+            .text_size(px(12.));
+        let footer = if let Some(error) = &tab.argument_error {
+            footer.bg(rgb(0xfff2f1)).text_color(rgb(0xb12f37)).child(
+                tap(cx, "args-error", Act::LocateError)
+                    .gap_1()
+                    .min_w_0()
+                    .size_full()
+                    .tooltip(hint(error.message.clone()))
+                    .child(icon("circle-alert"))
                     .child(
-                        row().child(title("请求参数").text_size(px(14.))).child(
-                            div()
-                                .bg(rgb(0xeaf1ff))
-                                .text_color(rgb(BLUE))
-                                .rounded_sm()
-                                .text_size(px(11.))
-                                .px_1()
-                                .child("JSON"),
-                        ),
-                    )
-                    .child(
-                        row()
-                            .child(btn(cx, "template", "生成模板", "", Act::Template))
-                            .child(btn(cx, "format", "格式化", "", Act::Format)),
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .child(error.message.clone()),
                     ),
             )
+        } else {
+            let tip = argument_hint(tab.types.read(cx).value().trim());
+            footer
+                .bg(rgb(0xfafcff))
+                .text_color(rgb(0x087750))
+                .child(icon("circle-check"))
+                .child("JSON")
+                .child(
+                    label(tip.clone())
+                        .id("args-tip")
+                        .ml_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .tooltip(hint(tip)),
+                )
+        };
+        card()
+            .min_w_0()
+            .size_full()
             .child(
-                sheet().child(
-                    Textarea::new(&self.tab().args)
+                row()
+                    .h(px(41.))
+                    .px_2()
+                    .gap_1()
+                    .flex_none()
+                    .border_b_1()
+                    .border_color(rgb(LINE))
+                    .child(
+                        title("请求参数")
+                            .text_size(px(14.))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .child(action("template", "生成模板", Act::Template))
+                    .child(
+                        action("format", "格式化", Act::Format)
+                            .tooltip(hint("格式化 JSON  Alt+Shift+F".into())),
+                    )
+                    .child(
+                        action("compact", "压缩", Act::Compact)
+                            .tooltip(hint("将 JSON 压缩为一行".into())),
+                    )
+                    .child(tool(
+                        cx,
+                        "find-args",
+                        "search",
+                        "查找参数  Ctrl+F",
+                        Act::FindArgs,
+                    )),
+            )
+            .child(
+                div().min_h_0().flex_1().py_2().pr_2().child(
+                    Editor::new(&tab.args)
+                        .font_family("Consolas")
+                        .text_size(px(14.))
+                        .aria_label("请求参数 JSON")
                         .appearance(false)
                         .bordered(false)
                         .disabled(self.busy)
                         .h(relative(1.)),
                 ),
             )
-            .child(
-                div()
-                    .px_3()
-                    .pb_2()
-                    .child(label(tip).text_size(px(12.)).truncate()),
-            );
-        let mut right = pane().child(self.output_head(cx));
+            .child(footer)
+    }
+    pub(super) fn editors(&self, cx: &Context<Self>) -> Div {
+        let mut right = card().min_w_0().size_full().child(self.output_head(cx));
         if self.tab().viewer.tree.is_some() {
             right = right.child(self.tree_view(cx));
         } else if self.tab().choices.is_empty() {
             right = right.child(
-                sheet().bg(rgb(0xfafcff)).child(
-                    Textarea::new(&self.tab().output)
-                        .appearance(false)
-                        .bordered(false)
-                        .readonly(true)
-                        .h(relative(1.)),
-                ),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .p_3()
+                    .font_family("Consolas")
+                    .text_size(px(14.))
+                    .bg(rgb(0xfafcff))
+                    .child(
+                        Textarea::new(&self.tab().output)
+                            .appearance(false)
+                            .bordered(false)
+                            .readonly(true)
+                            .h(relative(1.)),
+                    ),
             );
         } else {
             let mut rows = col()
@@ -116,7 +172,7 @@ impl MainWindow {
                         .visible(!self.tab().viewer.maximized)
                         .size_range(px(306.)..Pixels::MAX)
                         .pr_1()
-                        .child(left),
+                        .child(self.argument_editor(cx)),
                 )
                 .child(
                     resizable_panel()
@@ -202,6 +258,8 @@ fn argument_hint(types: &str) -> String {
             "按声明顺序填写 {} 个参数，使用 JSON 数组",
             types.split(',').count()
         )
+    } else if types == "java.util.List" {
+        "单个 List 直接填写数组，例如 [1, 2]".into()
     } else if matches!(types, "java.lang.String" | "String") {
         "字符串用双引号包裹，例如 \"JD123456\"".into()
     } else {
@@ -218,6 +276,7 @@ mod tests {
         assert!(argument_hint("").contains("[]"));
         assert!(argument_hint("java.lang.String").contains("双引号"));
         assert!(argument_hint("demo.Request").contains("无需外层数组"));
+        assert!(argument_hint("java.util.List").contains("[1, 2]"));
         assert!(argument_hint("int, java.lang.String, boolean").contains("3 个参数"));
     }
 }

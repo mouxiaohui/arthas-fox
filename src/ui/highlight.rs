@@ -1,5 +1,5 @@
 use arthas_fox::results::NodeKind;
-use gpui_kit::{HighlightStyle, component::input::TextDecoration, rgb};
+use gpui_kit::{HighlightStyle, UnderlineStyle, component::input::TextDecoration, px, rgb};
 const KEY: u32 = 0x2253af;
 const STRING: u32 = 0x087750;
 const NUMBER: u32 = 0xb44d10;
@@ -14,7 +14,7 @@ pub(super) fn color(kind: NodeKind) -> u32 {
         NodeKind::Container => KEY,
     }
 }
-/// 为格式化后的 JSON 生成 GPUI 高亮范围。输入应保留键的右引号与冒号相邻的格式。
+/// 为响应和编辑中的 JSON 生成高亮范围，允许不完整的字符串和键后的空白。
 pub(crate) fn highlights(text: &str) -> Vec<TextDecoration> {
     // GPUI 使用 UTF-8 字节偏移。按字符计数会让中文键名之后的高亮位置偏移。
     let bytes = text.as_bytes();
@@ -27,7 +27,7 @@ pub(crate) fn highlights(text: &str) -> Vec<TextDecoration> {
                 i += 1;
                 while i < bytes.len() {
                     match bytes[i] {
-                        b'\\' => i += 2,
+                        b'\\' => i = (i + 2).min(bytes.len()),
                         b'"' => {
                             i += 1;
                             break;
@@ -35,7 +35,7 @@ pub(crate) fn highlights(text: &str) -> Vec<TextDecoration> {
                         _ => i += 1,
                     }
                 }
-                if bytes.get(i) == Some(&b':') {
+                if bytes[i..].iter().find(|b| !b.is_ascii_whitespace()) == Some(&b':') {
                     KEY
                 } else {
                     STRING
@@ -61,23 +61,62 @@ pub(crate) fn highlights(text: &str) -> Vec<TextDecoration> {
                 continue;
             }
         };
-        if i <= text.len() {
-            out.push(TextDecoration::new(
-                start..i,
-                HighlightStyle {
-                    color: Some(rgb(color).into()),
-                    ..Default::default()
-                },
-            ));
-        }
+        out.push(TextDecoration::new(
+            start..i,
+            HighlightStyle {
+                color: Some(rgb(color).into()),
+                ..Default::default()
+            },
+        ));
     }
     out
 }
 
+pub(crate) fn syntax_marker(text: &str, offset: Option<usize>) -> Vec<TextDecoration> {
+    let Some(offset) = offset else { return vec![] };
+    let Some((start, ch)) = text[offset..]
+        .chars()
+        .next()
+        .map(|c| (offset, c))
+        .or_else(|| text.char_indices().next_back())
+    else {
+        return vec![];
+    };
+    vec![TextDecoration::new(
+        start..start + ch.len_utf8(),
+        HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(1.),
+                color: Some(rgb(0xc73c45).into()),
+                wavy: true,
+            }),
+            ..Default::default()
+        },
+    )]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::highlights;
+    use super::{highlights, syntax_marker};
     use serde_json::json;
+    #[test]
+    fn marker_stays_on_a_complete_character_at_eof() {
+        let text = "1月";
+        for at in [1, text.len()] {
+            let marker = syntax_marker(text, Some(at));
+            assert_eq!(&text[marker[0].range.clone()], "月");
+        }
+        assert!(syntax_marker("", Some(0)).is_empty());
+        assert!(syntax_marker(text, None).is_empty());
+    }
+
+    #[test]
+    fn editing_allows_whitespace_and_unfinished_escapes() {
+        let text = "{\"城市\"  : \"上海\\";
+        let tokens = highlights(text);
+        assert_eq!(tokens[0].style.color, Some(super::rgb(super::KEY).into()));
+        assert_eq!(&text[tokens[1].range.clone()], "\"上海\\");
+    }
     #[test]
     fn color_ranges_follow_utf8_boundaries() -> anyhow::Result<()> {
         let data = json!({"data":{"list":[{"name":"上\"海","id":-12.5},{"name":"北京","ok":true,"x":null}]}});

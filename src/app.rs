@@ -1,6 +1,7 @@
 //! 管理窗口生命周期、共享状态和后台任务。后台任务完成后回到窗口上下文更新界面。
 
 mod actions;
+mod arguments;
 mod connection;
 mod discovery;
 mod execution;

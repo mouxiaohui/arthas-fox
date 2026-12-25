@@ -351,6 +351,33 @@ impl Draft {
         )
     }
 
+    /// 只校验实参与声明的参数类型，允许编辑器尚未填写类名和方法名。
+    /// 参数数量、类型或取值不符合本地调用规则时返回错误。
+    pub fn validate_arguments(&self) -> Result<()> {
+        self.argument_expressions()?
+            .try_for_each(|arg| arg.map(drop))
+    }
+
+    fn argument_expressions(&self) -> Result<impl Iterator<Item = Result<String>> + '_> {
+        let args = if self.types.len() == 1 {
+            std::slice::from_ref(&self.args)
+        } else {
+            self.args
+                .as_array()
+                .context("零参数填 []，多个参数填 JSON 数组")?
+                .as_slice()
+        };
+        ensure!(
+            self.types.len() == args.len(),
+            "方法需要 {} 个参数，当前有 {} 个",
+            self.types.len(),
+            args.len()
+        );
+        Ok(self.types.iter().zip(args).enumerate().map(|(i, (ty, v))| {
+            expression(ty, v).with_context(|| format!("第 {} 个参数 {ty}", i + 1))
+        }))
+    }
+
     /// 使用 [`Output::Text`] 生成离线命令，校验规则见 [`Self::command_with`]。
     pub fn command(&self, hash: &str) -> Result<String> {
         self.command_with(hash, Output::Text)
@@ -371,25 +398,8 @@ impl Draft {
             "类名或方法名无效"
         );
         ensure!((1..=5).contains(&self.depth), "展开层级应为 1 到 5");
-        let args = if self.types.len() == 1 {
-            std::slice::from_ref(&self.args)
-        } else {
-            self.args
-                .as_array()
-                .context("零参数填 []，多个参数填 JSON 数组")?
-                .as_slice()
-        };
-        ensure!(
-            self.types.len() == args.len(),
-            "方法需要 {} 个参数，当前有 {} 个",
-            self.types.len(),
-            args.len()
-        );
         let inputs = self
-            .types
-            .iter()
-            .zip(args)
-            .map(|(ty, v)| expression(ty, v).with_context(|| format!("参数 {ty}")))
+            .argument_expressions()?
             .collect::<Result<Vec<_>>>()?
             .join(",");
         let opts = format!("-x {}{}", self.depth, loader_option(hash)?);
@@ -423,6 +433,35 @@ impl Draft {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editor_uses_the_invocation_argument_rules() {
+        let mut d = Draft::example();
+        d.types.clear();
+        d.args = json!([]);
+        d.validate_arguments().unwrap();
+        d.types = vec!["java.util.List".into()];
+        d.args = json!([1, 2]);
+        d.validate_arguments().unwrap();
+        d.types = vec!["int".into(), "java.util.List".into()];
+        for args in [json!({}), json!([1]), json!([null, []]), json!([1, [{}]])] {
+            d.args = args;
+            let error = d.validate_arguments().unwrap_err();
+            assert_eq!(
+                format!("{error:#}"),
+                format!("{:#}", d.command("").unwrap_err())
+            );
+        }
+        assert!(
+            d.validate_arguments()
+                .unwrap_err()
+                .to_string()
+                .contains("第 2 个参数")
+        );
+        d.class.clear();
+        d.args = json!([1, [9007199254740993_i64]]);
+        d.validate_arguments().unwrap();
+    }
+
     #[test]
     fn example_is_guarded() {
         let c = Draft::example().command("aff012").unwrap();

@@ -8,4 +8,5 @@ mod navigation;
 mod records;
 mod request;
 mod response;
+mod tabs;
 mod theme;

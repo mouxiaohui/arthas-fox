@@ -1,5 +1,5 @@
 use super::{
-    components::{col, hint, icon, input, label, row, small, tap, title},
+    components::{btn, col, hint, icon, input, label, row, small, tap, title},
     theme::{BLUE, GRAY, LINE, NAV, PANEL, WHITE},
 };
 use crate::app::{Act, MainWindow, Section};
@@ -105,21 +105,28 @@ impl MainWindow {
                 }
                 for p in matches {
                     let active = self.target.is_some_and(|t| t.pid == p.pid);
+                    let port = self.known_port(p.pid);
+                    let (status, color) = if active {
+                        ("已连接", 0x0c996d)
+                    } else if port.is_some() {
+                        ("已挂载", BLUE)
+                    } else {
+                        ("未连接", GRAY)
+                    };
                     let name = p.display_name();
                     list = list.child(
-                        tap(cx, format!("proc-{}", p.pid), Act::Attach(p.pid))
+                        tap(cx, format!("proc-{}", p.pid), Act::Attach(p.clone()))
                             .flex_none()
                             .p_2()
                             .gap_2()
                             .rounded_md()
                             .when(active, |d| d.bg(rgb(0xe7f7f1)))
                             .hover(|d| d.bg(rgb(PANEL)))
-                            .tooltip(hint(p.name.clone()))
-                            .child(
-                                div()
-                                    .text_color(rgb(if active { 0x0c996d } else { GRAY }))
-                                    .child(icon("cpu")),
-                            )
+                            .tooltip(hint(port.map_or_else(
+                                || p.name.clone(),
+                                |port| format!("{}  ·  127.0.0.1:{port}", p.name),
+                            )))
+                            .child(div().text_color(rgb(color)).child(icon("cpu")))
                             .child(
                                 col()
                                     .flex_1()
@@ -128,22 +135,26 @@ impl MainWindow {
                                     .child(
                                         row()
                                             .child(
-                                                div().min_w_0().truncate().child(name.to_owned()),
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(name.to_owned()),
                                             )
-                                            .when(active, |d| {
-                                                d.child(
-                                                    label("已连接")
-                                                        .flex_none()
-                                                        .text_color(rgb(0x0c996d))
-                                                        .text_size(px(11.)),
-                                                )
-                                            }),
+                                            .child(
+                                                label(status)
+                                                    .flex_none()
+                                                    .text_color(rgb(color))
+                                                    .text_size(px(11.)),
+                                            ),
                                     )
-                                    .child(label(self.process_detail(p.pid)).text_size(px(12.))),
+                                    .child(label(format!("PID {}", p.pid)).text_size(px(12.))),
                             ),
                     );
                 }
-                foot = "选择进程挂载，或在顶部连接已有端口".into();
+                if self.target.is_some() {
+                    foot = "点击其他进程即可切换".into();
+                }
             }
             Section::Favorites => {
                 head = head.child(
@@ -251,16 +262,45 @@ impl MainWindow {
                     ),
             );
         }
-        side.child(list).when(!foot.is_empty(), |d| {
-            d.child(
-                label(foot)
-                    .text_size(px(11.))
-                    .p_3()
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(rgb(LINE)),
-            )
-        })
+        side.child(list)
+            .when(section == Section::Jvm && self.target.is_none(), |d| {
+                d.child(
+                    col()
+                        .p_2()
+                        .flex_none()
+                        .border_t_1()
+                        .border_color(rgb(LINE))
+                        .child(small(
+                            cx,
+                            "manual-port".into(),
+                            Act::TogglePort,
+                            if self.manual_port {
+                                "收起端口连接"
+                            } else {
+                                "按已有端口连接…"
+                            },
+                        ))
+                        .when(self.manual_port, |d| {
+                            d.child(row().child(input(&self.port, self.busy)).child(btn(
+                                cx,
+                                "connect-port",
+                                "连接",
+                                "",
+                                Act::Connect,
+                            )))
+                        }),
+                )
+            })
+            .when(!foot.is_empty(), |d| {
+                d.child(
+                    label(foot)
+                        .text_size(px(11.))
+                        .p_3()
+                        .flex_none()
+                        .border_t_1()
+                        .border_color(rgb(LINE)),
+                )
+            })
     }
     pub(super) fn tab_bar(&self, cx: &Context<Self>) -> Div {
         let mut strip = row()

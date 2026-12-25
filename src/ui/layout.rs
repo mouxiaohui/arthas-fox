@@ -7,7 +7,6 @@ use arthas_fox::arthas::Process;
 use gpui_kit::{
     component::{
         Sizable,
-        input::Input,
         resizable::{h_resizable, resizable_panel},
     },
     prelude::FluentBuilder as _,
@@ -69,7 +68,10 @@ impl Render for MainWindow {
             .child(
                 tap(cx, "current-target", Act::Section(Section::Jvm))
                     .min_w_0()
-                    .tooltip(hint(target.clone()))
+                    .tooltip(hint(self.target.map_or_else(
+                        || "打开本机 JVM 列表".into(),
+                        |t| format!("{target}  ·  127.0.0.1:{}", t.port),
+                    )))
                     .child(
                         div()
                             .size(px(8.))
@@ -79,19 +81,12 @@ impl Render for MainWindow {
                     )
                     .child(label(target).truncate()),
             )
-            .child(label("127.0.0.1").flex_none())
-            .child(
-                div()
-                    .w(px(76.))
-                    .flex_none()
-                    .child(Input::new(&self.port).disabled(connected || self.busy)),
-            )
             .child(btn(
                 cx,
                 "connect",
-                if connected { "断开" } else { "连接" },
+                if connected { "断开" } else { "选择 JVM" },
                 "",
-                Act::Connect,
+                if connected { Act::Connect } else { Act::Scan },
             ));
         let footer = row()
             .px_5()

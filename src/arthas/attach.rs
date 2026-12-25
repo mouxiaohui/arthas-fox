@@ -80,16 +80,13 @@ impl Target {
         let start = Instant::now();
         loop {
             if let Some(status) = child.try_wait()? {
-                ensure!(
-                    status.success(),
-                    "挂载失败，请核对 JVM 权限和端口，已挂载时请直接连接原端口"
-                );
+                ensure!(status.success(), "挂载失败，请检查 JVM 权限并重新选择进程");
                 break;
             }
             if start.elapsed() > Duration::from_secs(30) {
                 let _ = child.kill();
                 let _ = child.wait();
-                bail!("挂载超时，请检查原端口的连接状态")
+                bail!("挂载超时，代理可能已加载，请重新选择进程检查连接")
             }
             thread::sleep(Duration::from_millis(100));
         }

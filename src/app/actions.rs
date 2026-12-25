@@ -1,7 +1,7 @@
 use super::{Choice, MainWindow, Section, ViewAction, execution::Invocation};
 use anyhow::{Context as _, Result};
 use arthas_fox::{
-    arthas::Target,
+    arthas::Process,
     invoke::{Draft, Mode},
     library::{Edit, Item},
 };
@@ -10,7 +10,7 @@ use gpui_kit::{Context, Window};
 pub(crate) enum Pending {
     Invoke(Invocation),
     Save(Draft),
-    Attach(Target),
+    Attach(Process),
     Close(usize),
     Remove(Item),
 }
@@ -18,7 +18,8 @@ pub(crate) enum Pending {
 pub(crate) enum Act {
     Scan,
     Connect,
-    Attach(u32),
+    TogglePort,
+    Attach(Process),
     Classes,
     Methods,
     Pick(Choice),
@@ -88,9 +89,14 @@ impl MainWindow {
     }
     fn handle(&mut self, action: Act, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         match action {
-            Act::Scan => self.scan(w, cx),
+            Act::Scan => {
+                self.section = Some(Section::Jvm);
+                self.editing = None;
+                self.scan(w, cx);
+            }
             Act::Connect => self.toggle_connection(w, cx)?,
-            Act::Attach(pid) => self.request_attach(pid, cx)?,
+            Act::TogglePort => self.manual_port = !self.manual_port,
+            Act::Attach(process) => self.select_process(process, w, cx),
             Act::Classes => self.search_classes(w, cx)?,
             Act::Methods => self.load_methods(w, cx)?,
             Act::Pick(choice) => self.pick(choice, w, cx)?,
@@ -104,7 +110,12 @@ impl MainWindow {
             Act::Select(index) => self.activate_tab(index),
             Act::Close(index) => self.request_close(index, w, cx),
             Act::New => self.new_tab(w, cx),
-            Act::Section(section) => self.toggle_section(section, w, cx),
+            Act::Section(section) => {
+                self.toggle_section(section, w, cx);
+                if self.section == Some(Section::Jvm) {
+                    self.scan(w, cx);
+                }
+            }
             Act::BackFromSearch => self.back_from_search(),
             Act::Search => self.start_search(w, cx),
             Act::ToggleFolder(name) => self.toggle_folder(name),
@@ -123,7 +134,7 @@ impl MainWindow {
             Act::Confirm => match self.pending.take().context("没有待确认的操作")? {
                 Pending::Close(i) => self.close_tab(i, w, cx),
                 Pending::Remove(item) => self.remove_item(item)?,
-                Pending::Attach(target) => self.attach(target, w, cx)?,
+                Pending::Attach(process) => self.attach(process, w, cx),
                 Pending::Save(draft) => self.save_favorite(draft, cx)?,
                 Pending::Invoke(request) => self.execute(request, w, cx)?,
             },

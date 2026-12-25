@@ -1,7 +1,7 @@
 //! 通过 `./build.ps1 -CheckOnly -LiveTests` 运行。只挂载测试自行启动的子 JVM。
 
 use anyhow::Result;
-use arthas_fox::arthas::{Target, connect, jdk, processes};
+use arthas_fox::arthas::{Process, Target, connect, jdk, processes};
 use arthas_fox::invoke::{Draft, Mode, Output};
 use arthas_fox::results::{Response, Tree, extract};
 use serde_json::json;
@@ -22,7 +22,7 @@ impl Drop for Fixture {
 fn launch(name: &str) -> Result<(Fixture, Target)> {
     launch_cp(name, &env::var("ARTHAS_FOX_TEST_CP")?)
 }
-fn launch_cp(name: &str, classpath: &str) -> Result<(Fixture, Target)> {
+fn start(name: &str, classpath: &str) -> Result<(Fixture, Process)> {
     let child = Fixture(
         jdk("java")
             .arg("-cp")
@@ -31,14 +31,52 @@ fn launch_cp(name: &str, classpath: &str) -> Result<(Fixture, Target)> {
             .stdout(Stdio::null())
             .spawn()?,
     );
-    let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
     let pid = child.0.id();
     sleep(Duration::from_millis(1300));
-    assert!(processes()?.iter().any(|p| p.pid == pid && p.name == name));
+    let process = processes()?
+        .into_iter()
+        .find(|p| p.pid == pid && p.name == name)
+        .unwrap();
+    Ok((child, process))
+}
+fn launch_cp(name: &str, classpath: &str) -> Result<(Fixture, Target)> {
+    let (child, process) = start(name, classpath)?;
+    let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
+    let pid = process.pid;
     let target = Target { pid, port }.attach()?;
     assert_eq!(connect(port)?, target);
     assert!(Target { pid: pid + 1, port }.verify().is_err());
     Ok((child, target))
+}
+
+#[test]
+fn switch_between_two_jvms_without_tracking_ports() -> Result<()> {
+    let (first, a) = launch("demo.StudioDemo")?;
+    let (_second, second) = start("demo.StudioDemo", &env::var("ARTHAS_FOX_TEST_CP")?)?;
+    let wrong = Target {
+        pid: second.pid,
+        port: a.port,
+    };
+    assert!(wrong.attach().is_err());
+    assert_eq!(second.existing_target(Some(a.port))?, None);
+    let b = second.attach_auto()?;
+    assert_ne!(a.port, b.port);
+    assert_eq!(b.pid, second.pid);
+    // 从全新的进程列表找回两个同名 JVM，不依赖窗口缓存或默认端口。
+    let fresh = processes()?;
+    let original = fresh.iter().find(|p| p.pid == a.pid).unwrap();
+    assert_eq!(original.existing_target(None)?, Some(a));
+    assert_eq!(second.existing_target(Some(a.port))?, Some(b));
+    assert_eq!(original.attach_auto()?, a);
+    let stale = Process {
+        name: "demo.Other".into(),
+        ..second
+    };
+    assert!(stale.attach_auto().is_err());
+    drop(first);
+    assert!(original.existing_target(Some(a.port)).is_err());
+    b.verify()?;
+    Ok(())
 }
 
 #[test]

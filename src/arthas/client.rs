@@ -27,13 +27,16 @@ fn results(v: Value) -> Result<Vec<Value>> {
     );
     Ok(rows.clone())
 }
-pub(super) fn request(port: u16, command: &str) -> Result<Vec<Value>> {
-    let config = ureq::Agent::config_builder()
+pub(super) fn local_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(23)))
-        .build();
-    let mut resp = ureq::Agent::new_with_config(config)
+        .timeout_global(Some(timeout))
+        .build()
+        .into()
+}
+pub(super) fn request(port: u16, command: &str) -> Result<Vec<Value>> {
+    let mut resp = local_agent(Duration::from_secs(23))
         .post(format!("http://127.0.0.1:{port}/api"))
         .send_json(serde_json::json!({"action":"exec","command":command,"execTimeout":20000}))
         .context("本机 Arthas HTTP 请求失败，请核对端口和认证设置")?;

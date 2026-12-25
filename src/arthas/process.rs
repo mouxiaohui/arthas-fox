@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use std::{env, path::PathBuf, process::Command};
 
 /// `jps -l` 返回的本机 JVM 快照，进程可能在用户选择前退出。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Process {
     /// 扫描时的进程号，挂载后仍需核验。
     pub pid: u32,
@@ -42,6 +42,10 @@ pub fn jdk(tool: &str) -> Command {
         .map(|d| d.join("bin").join(&name))
         .find(|p| p.is_file())
         .unwrap_or_else(|| PathBuf::from(tool));
+    background_command(path)
+}
+
+pub(super) fn background_command(path: PathBuf) -> Command {
     let mut cmd = Command::new(path);
     #[cfg(windows)]
     {

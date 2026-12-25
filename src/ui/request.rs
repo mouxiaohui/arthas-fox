@@ -146,12 +146,13 @@ impl MainWindow {
                 ),
                 _ => ("移除这条历史记录？".to_string(), "移除记录"),
             },
-            Pending::Attach(t) => (
+            Pending::Attach(process) => (
                 format!(
-                    "向 PID {} 挂载 Arthas，HTTP 端口 {}。仅在可信的开发环境使用。",
-                    t.pid, t.port
+                    "向 {}（PID {}）挂载 Arthas？将自动分配端口，仅监听本机。",
+                    process.display_name(),
+                    process.pid
                 ),
-                "确认连接",
+                "确认挂载",
             ),
             Pending::Save(d) => (
                 format!(

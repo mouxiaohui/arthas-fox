@@ -5,12 +5,14 @@
 
 mod attach;
 mod client;
+mod discovery;
 mod process;
 
 use crate::invoke::{Draft, Mode, Output, class_name, identifier, loader_option, sample};
 use anyhow::{Context, Result, bail, ensure};
 pub use client::connect;
 use client::{request, value};
+pub use discovery::listening_targets;
 pub use process::{Process, jdk, processes};
 use serde_json::Value;
 

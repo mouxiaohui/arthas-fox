@@ -33,6 +33,7 @@ fn write(f: &Field, s: impl Into<String>, w: &mut Window, cx: &mut App) {
 }
 pub(crate) struct MainWindow {
     pub(crate) port: Field,
+    pub(crate) manual_port: bool,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active: usize,
     pub(crate) tab_scroll: ScrollHandle,
@@ -78,7 +79,8 @@ impl MainWindow {
             .unwrap_or_else(|_| Draft::example());
         let lib = Library::load();
         let mut s = Self {
-            port: field("端口", "8563".into(), w, cx),
+            port: field("HTTP 端口", String::new(), w, cx),
+            manual_port: false,
             tabs: vec![Tab::new(d, w, cx)],
             active: 0,
             tab_scroll: ScrollHandle::new(),

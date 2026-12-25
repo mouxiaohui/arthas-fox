@@ -1,11 +1,14 @@
 use super::{MainWindow, Pending, Section, read};
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result};
 use arthas_fox::arthas::{self, Process, Target};
 use gpui_kit::{App, Context, Window};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-// 只记录本窗口核验过的端口，断开后的记录仅用于展示。
-#[derive(Default)]
+mod cache;
+
+// 缓存只用于展示与候选排序。连接时必须重新查监听归属并验证目标 PID。
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub(super) struct KnownPorts(HashMap<u32, (String, u16)>);
 
 impl KnownPorts {
@@ -40,41 +43,70 @@ impl MainWindow {
         filter_processes(&self.processes, &self.process_query.read(cx).value())
     }
 
-    pub(crate) fn process_detail(&self, pid: u32) -> String {
-        if let Some(target) = self.target.filter(|t| t.pid == pid) {
-            format!("PID {pid}  ·  端口 {}", target.port)
-        } else if let Some((_, port)) = self.known_ports.0.get(&pid) {
-            format!("PID {pid}  ·  上次端口 {port}")
-        } else {
-            format!("PID {pid}")
-        }
+    pub(crate) fn known_port(&self, pid: u32) -> Option<u16> {
+        self.target
+            .filter(|t| t.pid == pid)
+            .map(|t| t.port)
+            .or_else(|| self.known_ports.0.get(&pid).map(|(_, port)| *port))
     }
 
     pub(super) fn scan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let mut known = self.known_ports.clone();
         self.run(
             "正在发现本机 JVM…",
             w,
             cx,
-            arthas::processes,
-            |s, ps, _, _| {
-                s.status = format!(
-                    "发现 {} 个 JVM  ·  点击进程挂载 Arthas，或直接连接已有端口",
-                    ps.len()
-                );
-                s.known_ports.refresh(&ps);
+            move || {
+                let ps = arthas::processes()?;
+                let listeners = arthas::listening_targets(&ps)?;
+                let cached = cache::restore(&ps, &listeners);
+                known.reconcile(&ps, &listeners);
+                let available = cached.is_ok();
+                if let Ok(saved) = cached {
+                    known.0.extend(saved.0);
+                }
+                Ok((ps, known, listeners, available))
+            },
+            |s, (ps, known, listeners, cached), w, cx| {
+                s.status = format!("发现 {} 个 JVM  ·  选择进程即可连接或切换", ps.len());
+                if let Some(target) = s.target
+                    && s.processes.iter().any(|p| p.pid == target.pid)
+                    && (!listeners.contains(&target) || !known.0.contains_key(&target.pid))
+                {
+                    s.target = None;
+                    s.reset_target(w, cx);
+                    s.status = format!("PID {} 的连接已失效，请重新选择 JVM", target.pid);
+                }
+                if !cached {
+                    s.status
+                        .push_str("  ·  连接缓存不可用，选择进程时仍会查找服务");
+                }
+                s.known_ports = known;
                 s.processes = ps;
                 Ok(())
             },
         )
     }
-    fn connected(&mut self, target: Target, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+    fn connected(
+        &mut self,
+        (target, saved): (Target, bool),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         self.known_ports.remember(target, &self.processes);
-        self.target = Some(target);
-        self.reset_target(w, cx);
+        if self.target != Some(target) {
+            self.target = Some(target);
+            self.reset_target(w, cx);
+        }
+        self.manual_port = false;
         if self.section == Some(Section::Jvm) {
             self.section = None;
         }
-        self.status = format!("已连接 PID {}  ·  127.0.0.1:{}", target.pid, target.port);
+        self.status = format!("已连接 PID {}", target.pid);
+        if !saved {
+            self.status
+                .push_str("  ·  未能保存连接缓存，重启后将重新查找");
+        }
         Ok(())
     }
     pub(super) fn target(&self) -> Result<Target> {
@@ -88,42 +120,65 @@ impl MainWindow {
         if self.target.take().is_some() {
             self.status = "已断开客户端，未停止 JVM 中的 Arthas".into();
             self.reset_target(w, cx);
+            self.section = Some(Section::Jvm);
         } else {
             let port = read(&self.port, cx).parse().context("HTTP 端口无效")?;
+            let processes = self.processes.clone();
             self.run(
                 "正在确认进程号…",
                 w,
                 cx,
-                move || arthas::connect(port),
+                move || Ok(cache::record(arthas::connect(port)?, &processes)),
                 Self::connected,
             )
         }
         Ok(())
     }
-    pub(super) fn request_attach(&mut self, pid: u32, cx: &App) -> Result<()> {
-        ensure!(self.target.is_none(), "请先断开当前连接");
-        let port = read(&self.port, cx).parse().context("HTTP 端口无效")?;
-        self.pending = Some(Pending::Attach(Target { pid, port }));
-        Ok(())
-    }
-    pub(super) fn attach(
+    pub(super) fn select_process(
         &mut self,
-        target: Target,
+        process: Process,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
-        ensure!(
-            read(&self.port, cx) == target.port.to_string(),
-            "端口已变更，请重新选择进程"
-        );
+    ) {
+        let previous = self.known_port(process.pid);
         self.run(
-            "正在挂载并核验 PID…",
+            "正在查找已有的 Arthas 服务…",
             w,
             cx,
-            move || target.attach(),
+            move || {
+                let found = process
+                    .existing_target(previous)?
+                    .map(|target| cache::record(target, std::slice::from_ref(&process)));
+                Ok((process, found))
+            },
+            |s, (process, found), w, cx| match found {
+                Some(target) => s.connected(target, w, cx),
+                None => {
+                    s.known_ports.0.remove(&process.pid);
+                    if s.target.is_some_and(|t| t.pid == process.pid) {
+                        s.target = None;
+                        s.reset_target(w, cx);
+                    }
+                    s.status = format!("未发现 PID {} 的 Arthas 服务，请确认是否挂载", process.pid);
+                    s.pending = Some(Pending::Attach(process));
+                    Ok(())
+                }
+            },
+        );
+    }
+    pub(super) fn attach(&mut self, process: Process, w: &mut Window, cx: &mut Context<Self>) {
+        self.run(
+            "正在自动分配端口、挂载并核验 PID…",
+            w,
+            cx,
+            move || {
+                Ok(cache::record(
+                    process.attach_auto()?,
+                    std::slice::from_ref(&process),
+                ))
+            },
             Self::connected,
         );
-        Ok(())
     }
 }
 
@@ -131,7 +186,7 @@ impl MainWindow {
 mod tests {
     use super::*;
 
-    fn processes() -> [Process; 2] {
+    pub(super) fn processes() -> [Process; 2] {
         [
             Process {
                 pid: 12345,

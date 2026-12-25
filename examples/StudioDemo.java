@@ -28,6 +28,20 @@ public final class StudioDemo {
     }
 
     /**
+     * 按 Integer 逐项读取，验证多参数调用保留列表的元素类型和顺序。
+     * @param pageNo 页码
+     * @param categoryIds 类目编号
+     * @return 页码及类目编号
+     */
+    public String getCategoryBrands(Integer pageNo, java.util.List<Integer> categoryIds) {
+        StringBuilder result = new StringBuilder(pageNo.toString());
+        for (Integer id : categoryIds) {
+            result.append('/').append(id);
+        }
+        return result.toString();
+    }
+
+    /**
      * 回显请求，测试对象入参。
      * @param request 模拟请求
      * @return 原请求

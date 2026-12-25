@@ -47,11 +47,14 @@ JSON 序列化可能触发 getter 或延迟加载，字段和日期格式取决�
 | 无参 | 留空 | `[]` |
 | 单个字符串 | `java.lang.String` | `"JD123456"` |
 | 两个整数 | `int, int` | `[5, 8]` |
+| 页码和类目列表 | `java.lang.Integer, java.util.List` | `[1, [30082]]` |
+| 单个列表 | `java.util.List` | `[30082, 30083]` |
 | 一个 DTO | 该类的完整名称 | `{"logisticsNo":"JD123456"}` |
 
+- 列表类型填 `java.util.List`，省略泛型。空列表填 `[]`。元素可以是字符串、布尔值、`null` 或有符号整数。32 位范围内的整数按 `Integer` 传入，超出后按 `Long` 传入，最大支持 64 位。请核对方法要求的元素类型，例如 `[30082]` 可用于 `List<Integer>`，无法自动转为 `List<Long>`。
 - 单个 DTO 点「生成模板」会读取已加载类的第一层实例字段，替换编辑区内容。请按业务要求调整。对象入参需要目标应用包含 `com.alibaba.fastjson.JSON`。Base64 用于传递字符串，内容可还原。
 - 同名重载按参数类型和调用方式区分。选择 `options()` 时参数类型留空，JSON 填 `[]`。选择 `options(java.lang.String)` 时可填 `"JD"` 或 `null`。有参调用使用 JDK 的 `MethodHandles.publicLookup()` 锁定签名，要求声明类及方法公开可访问。
-- 同名方法来自多个类加载器时，先在列表中选择目标加载器对应的方法，或填写 ClassLoader Hash。暂不支持泛型集合、数组和 char 参数。仅在受信任的本地开发环境使用。
+- 同名方法来自多个类加载器时，先在列表中选择目标加载器对应的方法，或填写 ClassLoader Hash。暂不支持对象列表、嵌套列表、Java 数组和 char 参数。仅在受信任的本地开发环境使用。
 - 历史记录保留最近 30 个成功调用的方法签名和空参数模板。手动收藏会在确认后把参数明文写入 `%LOCALAPPDATA%\ArthasStudio\library.json`。改名后继续使用此路径，已有收藏和历史无需迁移。请勿收藏凭据。点击记录右侧的 × 并确认可移除记录。
 - 当前只支持本机无认证的 Arthas HTTP API。挂载仅绑定 127.0.0.1，禁用 Telnet。断开或退出不会停止 JVM 内的 Arthas。每次响应最多读取 2 MiB。
 

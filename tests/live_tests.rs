@@ -61,6 +61,20 @@ fn class_method_object_and_static_call() -> Result<()> {
     assert_eq!(output, Output::Fastjson);
     let dto = Response::new(t.invoke(&d, hash, output)?, t.pid, output);
     assert_eq!(dto.data.as_ref(), Some(&d.args));
+    d.method = "getCategoryBrands".into();
+    d.types = vec!["java.lang.Integer".into(), "java.util.List".into()];
+    d.args = json!([1, [30082]]);
+    assert_eq!(t.invoke(&d, hash, Output::Text)?, "@String[1/30082]");
+    d.args = json!([2, [30082, 30083]]);
+    let categories = Response::new(t.invoke(&d, hash, output)?, t.pid, output);
+    assert_eq!(categories.data, Some(json!("2/30082/30083")));
+    d.args = json!([1, [i32::MIN, i32::MAX]]);
+    assert_eq!(
+        t.invoke(&d, hash, Output::Text)?,
+        "@String[1/-2147483648/2147483647]"
+    );
+    d.args = json!([1, []]);
+    assert_eq!(t.invoke(&d, hash, Output::Text)?, "@String[1]");
     d.mode = Mode::Static;
     d.method = "add".into();
     d.types = vec!["int".into(), "int".into()];

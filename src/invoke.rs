@@ -161,7 +161,8 @@ fn expression(ty: &str, val: &Value) -> Result<String> {
                     .as_str()
             )
         ),
-        "char" | "Character" | "void" | "java.util.List" | "java.util.Collection" => {
+        "java.util.List" => list_expression(val)?,
+        "char" | "Character" | "void" | "java.util.Collection" => {
             bail!("暂不支持参数类型 {ty}")
         }
         _ => {
@@ -173,6 +174,35 @@ fn expression(ty: &str, val: &Value) -> Result<String> {
             )
         }
     })
+}
+
+fn list_expression(value: &Value) -> Result<String> {
+    let items = value.as_array().context("列表参数需要 JSON 数组")?;
+    let mut elements = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        // 方法签名只含擦除后的 List。小整数保持 Integer，避免 List<Integer> 取值时转型失败。
+        let element = match item {
+            Value::Null => "null".into(),
+            Value::Bool(b) => b.to_string(),
+            Value::String(s) => string_expr(s),
+            Value::Number(n) => {
+                let n = n
+                    .as_i64()
+                    .with_context(|| format!("列表第 {} 项需要 64 位有符号整数", index + 1))?;
+                // OGNL 先解析绝对值再取负，最小负数的绝对值会溢出。
+                match i32::try_from(n) {
+                    Ok(i32::MIN) => "@java.lang.Integer@MIN_VALUE".into(),
+                    Ok(i) => i.to_string(),
+                    Err(_) if n == i64::MIN => "@java.lang.Long@MIN_VALUE".into(),
+                    Err(_) => format!("{n}L"),
+                }
+            }
+            _ => bail!("列表第 {} 项不支持对象或嵌套数组", index + 1),
+        };
+        elements.push(element);
+    }
+    // 内层 OGNL 列表作为一个实参传入，外层列表由 invokeWithArguments 使用。
+    Ok(format!("{{{}}}", elements.join(",")))
 }
 
 fn reject_type_tags(value: &Value) -> Result<()> {
@@ -412,6 +442,52 @@ mod tests {
         d.method = "foo()".into();
         assert!(d.command("").is_err());
         assert!(loader_option(" -x 5").is_err());
+    }
+    #[test]
+    fn list_is_one_argument_after_page_number() {
+        let mut d = Draft::example();
+        d.method = "getCategoryBrands".into();
+        d.types = vec!["java.lang.Integer".into(), "java.util.List".into()];
+        d.args = json!([1, [30082]]);
+        let command = d.command("").unwrap();
+        assert!(command.contains("@java.lang.Integer@class,@java.util.List@class"));
+        assert!(command.contains(".invokeWithArguments({1,{30082}})"));
+    }
+    #[test]
+    fn single_list_preserves_values_and_validates_elements() {
+        let mut d = Draft::example();
+        d.types = vec!["java.util.List".into()];
+        d.args = json!([]);
+        assert!(
+            d.command("")
+                .unwrap()
+                .contains(".invokeWithArguments({{}})")
+        );
+        d.args = json!([1, 9007199254740993_i64, true, null, "'你好"]);
+        let command = d.command("").unwrap();
+        assert!(command.contains("{{1,9007199254740993L,true,null,new java.lang.String("));
+        assert_eq!(command.matches('\'').count(), 2);
+        assert_eq!(
+            list_expression(&json!([i32::MIN, i32::MAX, i64::MIN, i64::MAX])).unwrap(),
+            "{@java.lang.Integer@MIN_VALUE,2147483647,@java.lang.Long@MIN_VALUE,9223372036854775807L}"
+        );
+        d.args = json!(null);
+        assert!(
+            d.command("")
+                .unwrap()
+                .contains(".invokeWithArguments({null})")
+        );
+        d.args = json!(30082);
+        assert!(format!("{:#}", d.command("").unwrap_err()).contains("JSON 数组"));
+        for invalid in [
+            json!({"@type":"X"}),
+            json!([1]),
+            json!(1.5),
+            json!(u64::MAX),
+        ] {
+            d.args = json!([1, invalid]);
+            assert!(format!("{:#}", d.command("").unwrap_err()).contains("第 2 项"));
+        }
     }
     #[test]
     fn typed_and_multiple() {
